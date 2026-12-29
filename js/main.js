@@ -5,9 +5,11 @@
   const INPUT_DEBOUNCE_MS = 180;
   const PLAYER_SPEED = 190;
   const PLAYER_RADIUS = 14;
-  const SETUP_DURATION = 8;
+  const SETUP_DURATION = 6;
   const INK_FILL_DURATION = 70;
   const INK_MAX_RISE = 122;
+  const SENTRY_COLLISION_MARGIN = 4;
+  const HIT_INVULNERABILITY_DURATION = 1.5;
   const canvas = document.querySelector("#game");
   const context = canvas.getContext("2d");
 
@@ -422,9 +424,14 @@
     context.beginPath();
     context.arc(explorer.x, explorer.y, PLAYER_RADIUS, 0, Math.PI * 2);
     context.fill();
-    context.strokeStyle = "#d4f4e5";
-    context.lineWidth = 2;
+    context.strokeStyle = hitInvulnerability > 0 ? "#f4c85f" : "#d4f4e5";
+    context.lineWidth = hitInvulnerability > 0 ? 3 : 2;
     context.stroke();
+    if (hitInvulnerability > 0) {
+      context.beginPath();
+      context.arc(explorer.x, explorer.y, PLAYER_RADIUS + 5, 0, Math.PI * 2);
+      context.stroke();
+    }
   }
 
   function draw() {
@@ -440,10 +447,11 @@
     } else if (state === GameState.MISSION) {
       drawCenteredText("MISSION 1", 132, 18, "#e7bb55");
       drawCenteredText("THE SCRIBES' DRY ROOM", 190, 32, "#eee8d8");
-      drawCenteredText("Connect the prism beam to the receiver.", 258, 18, "#d5d0c4");
-      drawCenteredText("Select prism 1 and rotate with Q / E to open the gate.", 292, 18, "#d5d0c4");
-      drawCenteredText("Use your 8-second setup window; ink rises for 70 seconds.", 326, 16, "#d5d0c4");
-      drawCenteredText("The slow sentry patrols the corridor. Use the lever to distract it.", 358, 16, "#d5d0c4");
+      drawCenteredText("Click or press 1 to select the prism; rotate it with Q / E.", 258, 16, "#d5d0c4");
+      drawCenteredText("Connect the beam to open the gate, then move with WASD / arrows.", 290, 16, "#d5d0c4");
+      drawCenteredText("Reach the right exit. You have a 6-second setup window.", 322, 16, "#d5d0c4");
+      drawCenteredText("Ink rises for 70 seconds and stops below the controls.", 354, 16, "#d5d0c4");
+      drawCenteredText("Avoid the slow sentry; Space near the lever distracts it for 6 seconds.", 386, 15, "#d5d0c4");
       drawButton("Begin mission", beginButton);
       drawCenteredText("Enter to begin  |  Escape for menu", 492, 15, "#9ca6b2");
     } else if (state === GameState.PLAYING) {
@@ -681,11 +689,11 @@
 
     const sentryDistance = Math.hypot(explorer.x - sentry.x, explorer.y - sentry.y);
     if (sentryDisabledTime === 0 && hitInvulnerability === 0
-      && sentryDistance <= PLAYER_RADIUS + sentry.radius) {
+      && sentryDistance <= PLAYER_RADIUS + sentry.radius - SENTRY_COLLISION_MARGIN) {
       lives -= 1;
       resetExplorer();
       pressedKeys.clear();
-      hitInvulnerability = 1.25;
+      hitInvulnerability = HIT_INVULNERABILITY_DURATION;
       if (lives === 0) {
         state = GameState.GAME_OVER;
         showMessage("The sentry caught you. No lives remain.");
