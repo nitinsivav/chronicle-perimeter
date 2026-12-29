@@ -3,6 +3,8 @@
   const LOGICAL_HEIGHT = 540;
   const FIXED_STEP = 1 / 60;
   const INPUT_DEBOUNCE_MS = 180;
+  const PLAYER_SPEED = 190;
+  const PLAYER_RADIUS = 14;
   const canvas = document.querySelector("#game");
   const context = canvas.getContext("2d");
 
@@ -21,6 +23,10 @@
   let accumulator = 0;
   const pressedKeys = new Set();
   const lastActionTimes = new Map();
+  const worldBounds = { left: 48, top: 112, right: 912, bottom: 496 };
+  const spawnPoint = { x: 88, y: 304 };
+  const explorer = { x: spawnPoint.x, y: spawnPoint.y };
+  const exit = { x: 850, y: 276, width: 38, height: 56 };
 
   const startButton = { x: 360, y: 318, width: 240, height: 52 };
   const beginButton = { x: 360, y: 420, width: 240, height: 52 };
@@ -57,6 +63,52 @@
     context.fillText(`TIME  ${missionElapsed.toFixed(1)}s`, 24, 58);
   }
 
+  function drawMissionWorld() {
+    const worldWidth = worldBounds.right - worldBounds.left;
+    const worldHeight = worldBounds.bottom - worldBounds.top;
+
+    context.fillStyle = "#202930";
+    context.fillRect(worldBounds.left, worldBounds.top, worldWidth, worldHeight);
+    context.fillStyle = "#30383c";
+    context.fillRect(worldBounds.left + 12, 274, worldWidth - 24, 60);
+    context.strokeStyle = "#8b7954";
+    context.lineWidth = 10;
+    context.strokeRect(
+      worldBounds.left + 5,
+      worldBounds.top + 5,
+      worldWidth - 10,
+      worldHeight - 10,
+    );
+
+    context.fillStyle = "#e7bb55";
+    context.beginPath();
+    context.arc(spawnPoint.x, spawnPoint.y, 8, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#d5d0c4";
+    context.font = '14px "Segoe UI", sans-serif';
+    context.textAlign = "left";
+    context.textBaseline = "bottom";
+    context.fillText("SPAWN", spawnPoint.x - 24, spawnPoint.y - 15);
+
+    context.fillStyle = "#6b9b70";
+    context.fillRect(exit.x, exit.y, exit.width, exit.height);
+    context.strokeStyle = "#b8d5a5";
+    context.lineWidth = 3;
+    context.strokeRect(exit.x, exit.y, exit.width, exit.height);
+    context.fillStyle = "#d5d0c4";
+    context.textAlign = "center";
+    context.textBaseline = "bottom";
+    context.fillText("EXIT", exit.x + exit.width / 2, exit.y - 8);
+
+    context.fillStyle = "#83d1d1";
+    context.beginPath();
+    context.arc(explorer.x, explorer.y, PLAYER_RADIUS, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = "#d4f4e5";
+    context.lineWidth = 2;
+    context.stroke();
+  }
+
   function draw() {
     context.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     context.fillStyle = "#171d25";
@@ -75,20 +127,24 @@
       drawButton("Begin mission", beginButton);
       drawCenteredText("Enter to begin  |  Escape for menu", 492, 15, "#9ca6b2");
     } else if (state === GameState.PLAYING) {
+      drawMissionWorld();
       drawHud();
-      drawCenteredText("Mission area ready", 260, 22, "#d5d0c4");
-      drawCenteredText("Prism puzzle gameplay will be added here.", 296, 16, "#9ca6b2");
+      drawCenteredText("Move with WASD or the arrow keys", 520, 14, "#9ca6b2");
       drawButton("Pause", pauseButton);
       drawButton("Reset (R)", resetButton);
     } else if (state === GameState.PAUSED) {
+      drawMissionWorld();
       drawHud();
       drawCenteredText("PAUSED", 258, 28, "#eee8d8");
       drawCenteredText("Press Escape to resume", 300, 16, "#9ca6b2");
       drawButton("Resume", pauseButton);
       drawButton("Reset (R)", resetButton);
     } else if (state === GameState.LEVEL_COMPLETE) {
+      drawMissionWorld();
+      drawHud();
       drawButton("Reset (R)", resetButton);
-      drawCenteredText("LEVEL COMPLETE", 340, 24, "#eee8d8");
+      drawCenteredText("EXIT REACHED", 226, 28, "#e7bb55");
+      drawCenteredText("Level complete", 266, 18, "#eee8d8");
     } else if (state === GameState.WIN) {
       drawButton("Reset (R)", resetButton);
       drawCenteredText("YOU WIN", 340, 24, "#e7bb55");
@@ -104,6 +160,8 @@
   function beginMission() {
     if (state === GameState.MISSION) {
       missionElapsed = 0;
+      resetExplorer();
+      pressedKeys.clear();
       state = GameState.PLAYING;
     }
   }
@@ -111,8 +169,15 @@
   function resetMission() {
     if (state !== GameState.MENU) {
       missionElapsed = 0;
+      resetExplorer();
+      pressedKeys.clear();
       state = GameState.PLAYING;
     }
+  }
+
+  function resetExplorer() {
+    explorer.x = spawnPoint.x;
+    explorer.y = spawnPoint.y;
   }
 
   function containsPoint(button, x, y) {
@@ -121,8 +186,42 @@
   }
 
   function update(deltaTime) {
-    if (state === GameState.PLAYING) {
-      missionElapsed += deltaTime;
+    if (state !== GameState.PLAYING) {
+      return;
+    }
+
+    missionElapsed += deltaTime;
+    const movingRight = pressedKeys.has("d") || pressedKeys.has("arrowright");
+    const movingLeft = pressedKeys.has("a") || pressedKeys.has("arrowleft");
+    const movingDown = pressedKeys.has("s") || pressedKeys.has("arrowdown");
+    const movingUp = pressedKeys.has("w") || pressedKeys.has("arrowup");
+    let moveX = Number(movingRight) - Number(movingLeft);
+    let moveY = Number(movingDown) - Number(movingUp);
+    const moveLength = Math.hypot(moveX, moveY);
+
+    if (moveLength > 0) {
+      moveX /= moveLength;
+      moveY /= moveLength;
+      explorer.x += moveX * PLAYER_SPEED * deltaTime;
+      explorer.y += moveY * PLAYER_SPEED * deltaTime;
+      explorer.x = Math.max(
+        worldBounds.left + PLAYER_RADIUS + 5,
+        Math.min(worldBounds.right - PLAYER_RADIUS - 5, explorer.x),
+      );
+      explorer.y = Math.max(
+        worldBounds.top + PLAYER_RADIUS + 5,
+        Math.min(worldBounds.bottom - PLAYER_RADIUS - 5, explorer.y),
+      );
+    }
+
+    const nearestExitX = Math.max(exit.x, Math.min(explorer.x, exit.x + exit.width));
+    const nearestExitY = Math.max(exit.y, Math.min(explorer.y, exit.y + exit.height));
+    const exitDistanceX = explorer.x - nearestExitX;
+    const exitDistanceY = explorer.y - nearestExitY;
+    if (exitDistanceX * exitDistanceX + exitDistanceY * exitDistanceY
+      <= PLAYER_RADIUS * PLAYER_RADIUS) {
+      state = GameState.LEVEL_COMPLETE;
+      pressedKeys.clear();
     }
   }
 
