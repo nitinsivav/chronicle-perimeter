@@ -100,6 +100,7 @@
   let interactionMessageTime = 0;
   let gateMessageCooldown = 0;
   let gameOverReason = "";
+  let gameOverDetail = "";
 
   const startButton = { x: 360, y: 318, width: 240, height: 52 };
   const beginButton = { x: 360, y: 420, width: 240, height: 52 };
@@ -150,36 +151,54 @@
     );
     context.fillStyle = "#b9c3c2";
     context.fillText(`PRISM ${selectedPrismIndex + 1}  /  ${prisms[selectedPrismIndex].rotation * 90} DEG`, 380, 58);
-    context.fillStyle = "#eee8d8";
+    context.fillStyle = lives === 1 ? "#e28e72" : "#eee8d8";
     context.fillText(`LIVES ${lives}`, 570, 32);
     context.fillStyle = receiverActive ? "#9bc58b" : "#b9c3c2";
     context.fillText(receiverActive ? "GATE OPEN" : "GATE SEALED", 570, 58);
 
     const inkProgress = getInkProgress();
-    const inkRemaining = currentLevel === 1
-      ? INK_FILL_DURATION - Math.max(0, missionElapsed - SETUP_DURATION)
-      : LEVEL_TWO_INK_DURATION - missionElapsed;
+    const inkRemaining = getInkRemaining();
+    const waterStatus = currentLevel === 1
+      ? `WATER ${Math.round(inkProgress * 100)}%`
+      : `WATER BAND ${waterBand}/${MAX_WATER_BAND}`;
     const inkLabel = currentLevel === 1
       ? missionElapsed < SETUP_DURATION
-        ? `SETUP ${Math.max(0, SETUP_DURATION - missionElapsed).toFixed(1)}s`
+        ? `SETUP ${Math.max(0, SETUP_DURATION - missionElapsed).toFixed(1)}s  |  ${waterStatus}`
         : inkProgress < 1
-          ? `INK ${Math.max(0, inkRemaining).toFixed(1)}s`
-          : "INK FULL - CONTROLS SAFE"
+          ? `INK ${inkRemaining.toFixed(1)}s  |  ${waterStatus}`
+          : `INK FULL  |  ${waterStatus} - CONTROLS SAFE`
       : inkRemaining <= 0
-        ? "INK FULL"
+        ? `INK FULL  |  ${waterStatus}`
         : inkRemaining <= 15
-          ? `WARNING ${inkRemaining.toFixed(1)}s`
-          : `INK ${inkRemaining.toFixed(1)}s  /  WATER BAND ${waterBand}`;
+          ? `INK WARNING ${inkRemaining.toFixed(1)}s  |  ${waterStatus}`
+          : `INK ${inkRemaining.toFixed(1)}s  |  ${waterStatus}`;
     context.fillStyle = currentLevel === 2 && inkRemaining <= 15 ? "#e28e72" : "#b9c3c2";
     context.font = '12px "Segoe UI", sans-serif';
     context.fillText(inkLabel, 24, 82);
     context.fillStyle = "#28363d";
-    context.fillRect(190, 82, 720, 10);
+    context.fillRect(320, 82, 590, 10);
     context.fillStyle = "#547f87";
-    context.fillRect(190, 82, 720 * inkProgress, 10);
+    context.fillRect(320, 82, 590 * inkProgress, 10);
     context.strokeStyle = "#73868a";
     context.lineWidth = 1;
-    context.strokeRect(190, 82, 720, 10);
+    context.strokeRect(320, 82, 590, 10);
+
+    const objective = currentLevel === 1
+      ? receiverActive
+        ? "OBJECTIVE: Route open - reach the exit."
+        : "OBJECTIVE: Align the prism, open the gate, and reach the exit."
+      : receiverActive
+        ? "OBJECTIVE: Both receivers active - reach the exit."
+        : "OBJECTIVE: Activate both receivers, then reach the exit.";
+    context.fillStyle = "#eee8d8";
+    context.font = '11px "Segoe UI", sans-serif';
+    context.fillText(objective, 24, 98);
+  }
+
+  function getInkRemaining() {
+    return Math.max(0, currentLevel === 1
+      ? INK_FILL_DURATION - Math.max(0, missionElapsed - SETUP_DURATION)
+      : LEVEL_TWO_INK_DURATION - missionElapsed);
   }
 
   function getInkProgress() {
@@ -341,6 +360,26 @@
     drawCenteredText(text, 476, 14, "#eee8d8");
   }
 
+  function drawWarningBanner() {
+    const inkRemaining = getInkRemaining();
+    let warning = "";
+    if (currentLevel === 2 && inkRemaining <= 15 && inkRemaining > 0) {
+      warning = `INK FLOOD IN ${inkRemaining.toFixed(1)}s - ACTIVATE BOTH RECEIVERS AND ESCAPE`;
+    } else if (lives === 1) {
+      warning = "LAST LIFE - KEEP CLEAR OF THE SENTRIES";
+    }
+    if (!warning) {
+      return;
+    }
+
+    context.fillStyle = "rgba(90, 35, 29, 0.94)";
+    context.fillRect(225, 426, 510, 30);
+    context.strokeStyle = "#e28e72";
+    context.lineWidth = 1;
+    context.strokeRect(225, 426, 510, 30);
+    drawCenteredText(warning, 441, 12, "#ffe4d6");
+  }
+
   function drawResultPanel() {
     const finalLevel = currentLevel === 2;
     context.fillStyle = "rgba(12, 16, 20, 0.95)";
@@ -369,6 +408,30 @@
       14,
       "#9ca6b2",
     );
+  }
+
+  function drawFailurePanel() {
+    const activeReceiverCount = receiverStates.filter(Boolean).length;
+    context.fillStyle = "rgba(12, 16, 20, 0.96)";
+    context.fillRect(220, 135, 520, 300);
+    context.strokeStyle = "#c46f61";
+    context.lineWidth = 2;
+    context.strokeRect(220, 135, 520, 300);
+    drawCenteredText("MISSION FAILED", 172, 28, "#e28e72");
+    drawCenteredText(gameOverReason || "THE EXPEDITION ENDED", 220, 18, "#eee8d8");
+    drawCenteredText(gameOverDetail, 250, 15, "#c9c4b8");
+    drawCenteredText(
+      `TIME ${missionElapsed.toFixed(1)}s     RECEIVERS ${activeReceiverCount}/${prisms.length}     LIVES ${lives}`,
+      285,
+      14,
+      "#b9c3c2",
+    );
+    if (currentLevel === 2) {
+      drawCenteredText(`WATER BAND ${waterBand}/${MAX_WATER_BAND}`, 307, 13, "#83c6d0");
+    }
+    drawButton("RETRY LEVEL", retryLevelButton);
+    drawButton("MAIN MENU", nextLevelButton);
+    drawCenteredText("R: retry    Enter: menu", 405, 14, "#9ca6b2");
   }
 
   function drawMissionBriefing() {
@@ -614,6 +677,7 @@
     } else if (state === GameState.PLAYING) {
       drawMissionWorld();
       drawHud();
+      drawWarningBanner();
       drawCenteredText("Click / 1: select     Q / E: rotate     Space: lever     WASD / Arrows: move", 520, 13, "#9ca6b2");
       drawButton("Pause", pauseButton);
       drawButton("Reset (R)", resetButton);
@@ -621,6 +685,7 @@
     } else if (state === GameState.PAUSED) {
       drawMissionWorld();
       drawHud();
+      drawWarningBanner();
       drawCenteredText("PAUSED", 258, 28, "#eee8d8");
       drawCenteredText("Press Escape to resume", 300, 16, "#9ca6b2");
       drawButton("Resume", pauseButton);
@@ -637,9 +702,7 @@
     } else if (state === GameState.GAME_OVER) {
       drawMissionWorld();
       drawHud();
-      drawButton("Reset (R)", resetButton);
-      drawCenteredText(gameOverReason || "MISSION FAILED", 226, 28, "#e7bb55");
-      drawCenteredText("Press R or Reset to retry", 266, 18, "#eee8d8");
+      drawFailurePanel();
     }
   }
 
@@ -690,6 +753,7 @@
     inkWarningShown = false;
     lives = 3;
     gameOverReason = "";
+    gameOverDetail = "";
     interactionMessage = "";
     interactionMessageTime = 0;
     sentryDisabledTime = 0;
@@ -859,7 +923,8 @@
       }
       if (missionElapsed >= LEVEL_TWO_INK_DURATION) {
         state = GameState.GAME_OVER;
-        gameOverReason = "THE INK HAS FLOODED THE ROOM";
+        gameOverReason = "INK FLOOD";
+        gameOverDetail = "The ink covered the room before the explorer reached the exit.";
         pressedKeys.clear();
         return;
       }
@@ -937,6 +1002,7 @@
       if (lives === 0) {
         state = GameState.GAME_OVER;
         gameOverReason = "NO LIVES LEFT";
+        gameOverDetail = "The sentries caught the explorer. All lives were lost.";
         showMessage("The sentry caught you. No lives remain.");
         return;
       }
@@ -1004,6 +1070,8 @@
         runDebouncedAction("next-level", showNextLevel);
       } else if (state === GameState.WIN) {
         runDebouncedAction("confirm", returnToMenu);
+      } else if (state === GameState.GAME_OVER) {
+        runDebouncedAction("confirm", returnToMenu);
       }
     } else if (key === "r" && state !== GameState.MENU) {
       runDebouncedAction("reset", resetMission);
@@ -1062,13 +1130,14 @@
       runDebouncedAction("confirm", beginMission);
     } else if (state === GameState.LEVEL_COMPLETE && containsPoint(nextLevelButton, x, y)) {
       runDebouncedAction("next-level", showNextLevel);
-    } else if ((state === GameState.LEVEL_COMPLETE || state === GameState.WIN)
+    } else if ((state === GameState.LEVEL_COMPLETE || state === GameState.WIN || state === GameState.GAME_OVER)
       && containsPoint(retryLevelButton, x, y)) {
       runDebouncedAction("retry-level", resetMission);
-    } else if (state === GameState.WIN && containsPoint(nextLevelButton, x, y)) {
+    } else if ((state === GameState.WIN || state === GameState.GAME_OVER)
+      && containsPoint(nextLevelButton, x, y)) {
       runDebouncedAction("return-to-menu", returnToMenu);
     } else if ((state === GameState.PLAYING || state === GameState.PAUSED
-      || state === GameState.WIN || state === GameState.GAME_OVER)
+      || state === GameState.WIN)
       && containsPoint(resetButton, x, y)) {
       runDebouncedAction("reset", resetMission);
     } else if (state === GameState.PLAYING && containsPoint(pauseButton, x, y)) {
