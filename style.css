@@ -1,8 +1,10 @@
 :root {
   color-scheme: dark;
-  font-family: "Segoe UI", sans-serif;
-  background: #11151b;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  background: #101419;
   color: #eee8d8;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
 }
 
 * {
@@ -18,23 +20,205 @@ body {
 }
 
 body {
+  background:
+    radial-gradient(ellipse at 50% 44%, rgba(52, 65, 72, 0.38), transparent 58%),
+    radial-gradient(ellipse at 50% 100%, rgba(102, 75, 38, 0.12), transparent 48%),
+    #101419;
+}
+
+.page {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: center;
+  align-items: center;
+  gap: clamp(10px, 1.8vh, 18px);
+  padding: clamp(14px, 2.4vh, 28px) 2vw;
+}
+
+.page::before {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(196, 181, 145, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(196, 181, 145, 0.035) 1px, transparent 1px);
+  background-size: 44px 44px;
+  content: "";
+  pointer-events: none;
+}
+
+.page-header,
+.page-footer {
+  width: min(82vw, 145.78vh);
+  display: flex;
+  align-items: center;
+}
+
+.page-header {
+  min-height: 42px;
+  gap: 12px;
+}
+
+.brand-mark {
+  width: 38px;
+  height: 38px;
   display: grid;
   place-items: center;
+  border: 1px solid rgba(231, 187, 85, 0.65);
+  border-radius: 9px;
+  color: #e7bb55;
+  background: linear-gradient(145deg, rgba(231, 187, 85, 0.13), rgba(231, 187, 85, 0.02));
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.brand-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.eyebrow,
+.brand-copy h1,
+.status-label,
+.page-footer p {
+  margin: 0;
+}
+
+.eyebrow {
+  color: #9a927f;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+}
+
+.brand-copy h1 {
+  color: #eee8d8;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.035em;
+}
+
+.status-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: #9ca6a3;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #88ad79;
+  box-shadow: 0 0 10px rgba(136, 173, 121, 0.7);
 }
 
 .game-shell {
-  width: min(100vw, 177.7778vh);
-  aspect-ratio: 16 / 9;
+  width: min(82vw, 145.78vh, calc((100vh - 110px) * 1.7778));
+  min-height: 0;
+  padding: clamp(5px, 0.7vw, 9px);
+  border: 1px solid rgba(205, 190, 151, 0.22);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(48, 57, 64, 0.94), rgba(24, 30, 35, 0.98));
+  box-shadow:
+    0 26px 70px rgba(0, 0, 0, 0.45),
+    0 0 38px rgba(184, 145, 73, 0.08),
+    inset 0 1px rgba(255, 255, 255, 0.06);
 }
 
 canvas {
   display: block;
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
   background: #171d25;
 }
 
 canvas:focus-visible {
-  outline: 2px solid #e7bb55;
+  outline: 2px solid rgba(231, 187, 85, 0.9);
   outline-offset: 3px;
+}
+
+.page-footer {
+  min-height: 18px;
+  justify-content: space-between;
+  gap: 16px;
+  color: #b6b09f;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.page-footer p {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.page-footer span {
+  color: #777f83;
+  font-weight: 500;
+}
+
+.page-footer i {
+  width: 3px;
+  height: 3px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: #8d7954;
+}
+
+.canvas-spec {
+  color: #777f83;
+}
+
+.canvas-spec span {
+  margin-left: 5px;
+  color: #c5b88f;
+}
+
+@media (max-width: 620px) {
+  .page {
+    gap: 10px;
+    padding-right: 4vw;
+    padding-left: 4vw;
+  }
+
+  .page-header,
+  .page-footer {
+    width: 92vw;
+  }
+
+  .game-shell {
+    width: min(92vw, 163.56vh, calc((100vh - 110px) * 1.7778));
+  }
+
+  .page-footer {
+    align-items: flex-start;
+  }
+
+  .page-footer p {
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 8px;
+  }
+
+  .page-footer i {
+    margin: 0 2px;
+  }
+
+  .page-footer .canvas-spec {
+    display: none;
+  }
 }

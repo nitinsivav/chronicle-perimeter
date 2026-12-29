@@ -9,16 +9,32 @@
     <script src="js/main.js" defer></script>
   </head>
   <body>
-    <main class="game-shell">
-      <canvas
-        id="game"
-        width="960"
-        height="540"
-        tabindex="0"
-        aria-label="Chronicle Perimeter game canvas"
-      >
-        Your browser does not support the HTML canvas.
-      </canvas>
+    <main class="page">
+      <header class="page-header">
+        <div class="brand-mark" aria-hidden="true">CP</div>
+        <div class="brand-copy">
+          <p class="eyebrow">FIELD ARCHIVE · ENTRY 001</p>
+          <h1>Chronicle Perimeter</h1>
+        </div>
+        <p class="status-label"><span class="status-dot"></span> EXPEDITION LOG</p>
+      </header>
+
+      <section class="game-shell" aria-label="Game">
+        <canvas
+          id="game"
+          width="960"
+          height="540"
+          tabindex="0"
+          aria-label="Chronicle Perimeter game canvas"
+        >
+          Your browser does not support the HTML canvas.
+        </canvas>
+      </section>
+
+      <footer class="page-footer">
+        <p>WASD / ARROWS <span>MOVE</span><i></i> ENTER <span>CONFIRM</span><i></i> ESC <span>PAUSE</span><i></i> R <span>RESET</span></p>
+        <p class="canvas-spec">LOGICAL CANVAS <span>960 x 540</span></p>
+      </footer>
     </main>
   </body>
 </html>
