@@ -5,6 +5,9 @@
   const INPUT_DEBOUNCE_MS = 180;
   const PLAYER_SPEED = 190;
   const PLAYER_RADIUS = 14;
+  const SETUP_DURATION = 8;
+  const INK_FILL_DURATION = 70;
+  const INK_MAX_RISE = 122;
   const canvas = document.querySelector("#game");
   const context = canvas.getContext("2d");
 
@@ -31,7 +34,7 @@
   const explorer = { x: spawnPoint.x, y: spawnPoint.y };
   const exit = { x: 850, y: 276, width: 38, height: 56 };
   const sentry = { x: 330, y: 304, radius: 13, minX: 280, maxX: 690, speed: 42, direction: 1 };
-  const lever = { x: 760, y: 362, interactionRadius: 52, hitRadius: 24 };
+  const lever = { x: 760, y: 350, interactionRadius: 52, hitRadius: 24 };
   const beamSource = { x: 160, y: 304, direction: 0 };
   const prisms = [{ x: 450, y: 304, rotation: 0, size: 22 }];
   const receiver = { x: 450, y: 154, radius: 17 };
@@ -92,6 +95,77 @@
     context.fillText(`LIVES ${lives}`, 570, 32);
     context.fillStyle = receiverActive ? "#9bc58b" : "#b9c3c2";
     context.fillText(receiverActive ? "GATE OPEN" : "GATE SEALED", 570, 58);
+
+    const inkProgress = getInkProgress();
+    const inkLabel = missionElapsed < SETUP_DURATION
+      ? `SETUP ${Math.max(0, SETUP_DURATION - missionElapsed).toFixed(1)}s`
+      : inkProgress < 1
+        ? `INK ${Math.max(0, INK_FILL_DURATION - (missionElapsed - SETUP_DURATION)).toFixed(1)}s`
+        : "INK FULL - CONTROLS SAFE";
+    context.fillStyle = "#b9c3c2";
+    context.font = '12px "Segoe UI", sans-serif';
+    context.fillText(inkLabel, 24, 82);
+    context.fillStyle = "#28363d";
+    context.fillRect(190, 82, 720, 10);
+    context.fillStyle = "#547f87";
+    context.fillRect(190, 82, 720 * inkProgress, 10);
+    context.strokeStyle = "#73868a";
+    context.lineWidth = 1;
+    context.strokeRect(190, 82, 720, 10);
+  }
+
+  function getInkProgress() {
+    return Math.max(0, Math.min(1, (missionElapsed - SETUP_DURATION) / INK_FILL_DURATION));
+  }
+
+  function getInkSurfaceY() {
+    return worldBounds.bottom - INK_MAX_RISE * getInkProgress();
+  }
+
+  function drawInk() {
+    const surfaceY = getInkSurfaceY();
+    const inkHeight = worldBounds.bottom - surfaceY;
+    if (inkHeight <= 0) {
+      return;
+    }
+
+    context.fillStyle = "rgba(15, 42, 52, 0.92)";
+    context.fillRect(
+      worldBounds.left + 5,
+      surfaceY,
+      worldBounds.right - worldBounds.left - 10,
+      Math.max(0, inkHeight - 5),
+    );
+    context.strokeStyle = "#5f9ba1";
+    context.lineWidth = 2;
+    context.beginPath();
+    for (let x = worldBounds.left + 6; x <= worldBounds.right - 6; x += 16) {
+      const waveY = surfaceY + Math.sin(x * 0.035 + missionElapsed * 1.8) * 2;
+      if (x === worldBounds.left + 6) {
+        context.moveTo(x, waveY);
+      } else {
+        context.lineTo(x, waveY);
+      }
+    }
+    context.stroke();
+  }
+
+  function drawBookcase(x, y, width) {
+    const colors = ["#9a6548", "#bd8b52", "#66736c", "#8b7651", "#795f75", "#c0a36a"];
+    context.fillStyle = "#473e32";
+    context.fillRect(x, y, width, 34);
+    context.strokeStyle = "#927a53";
+    context.lineWidth = 2;
+    context.strokeRect(x, y, width, 34);
+    for (let index = 0; index < colors.length; index += 1) {
+      const bookX = x + 8 + index * 24;
+      context.fillStyle = colors[index];
+      context.fillRect(bookX, y + 5, 17, 24);
+      context.fillStyle = "rgba(242, 222, 174, 0.45)";
+      context.fillRect(bookX + 3, y + 9, 2, 15);
+    }
+    context.fillStyle = "#a58b5e";
+    context.fillRect(x - 3, y + 29, width + 6, 5);
   }
 
   function drawSentry() {
@@ -268,20 +342,46 @@
 
   function drawMissionWorld() {
     const worldWidth = worldBounds.right - worldBounds.left;
-    const worldHeight = worldBounds.bottom - worldBounds.top;
 
-    context.fillStyle = "#202930";
-    context.fillRect(worldBounds.left, worldBounds.top, worldWidth, worldHeight);
-    context.fillStyle = "#30383c";
-    context.fillRect(worldBounds.left + 12, 274, worldWidth - 24, 60);
-    context.strokeStyle = "#8b7954";
-    context.lineWidth = 10;
-    context.strokeRect(
-      worldBounds.left + 5,
-      worldBounds.top + 5,
-      worldWidth - 10,
-      worldHeight - 10,
+    context.fillStyle = "#282c2d";
+    context.fillRect(
+      worldBounds.left,
+      worldBounds.top,
+      worldWidth,
+      worldBounds.bottom - worldBounds.top,
     );
+    context.fillStyle = "#323b3d";
+    for (let x = worldBounds.left + 30; x < worldBounds.right - 20; x += 74) {
+      context.fillRect(x + 10, worldBounds.bottom - 20, 44, 4);
+    }
+    drawBookcase(worldBounds.left + 30, worldBounds.top + 18, 235);
+    drawBookcase(worldBounds.right - 265, worldBounds.top + 18, 235);
+    context.fillStyle = "#473f32";
+    context.fillRect(worldBounds.left + 12, corridor.top, worldWidth - 24, corridor.bottom - corridor.top);
+    context.fillStyle = "#5b5140";
+    context.fillRect(worldBounds.left + 12, corridor.top + 3, worldWidth - 24, 3);
+    drawInk();
+
+    context.fillStyle = "#655a45";
+    context.strokeStyle = "#8b7954";
+    context.lineWidth = 9;
+    context.beginPath();
+    context.moveTo(worldBounds.left, worldBounds.top);
+    context.lineTo(worldBounds.right, worldBounds.top);
+    context.moveTo(worldBounds.left, worldBounds.bottom);
+    context.lineTo(worldBounds.right, worldBounds.bottom);
+    context.moveTo(worldBounds.left, worldBounds.top);
+    context.lineTo(worldBounds.left, corridor.top);
+    context.moveTo(worldBounds.left, corridor.bottom);
+    context.lineTo(worldBounds.left, worldBounds.bottom);
+    context.moveTo(worldBounds.right, worldBounds.top);
+    context.lineTo(worldBounds.right, exit.y);
+    context.moveTo(worldBounds.right, exit.y + exit.height);
+    context.lineTo(worldBounds.right, worldBounds.bottom);
+    context.stroke();
+    context.fillStyle = "#655a45";
+    context.fillRect(worldBounds.left + 7, corridor.top + 4, 8, corridor.bottom - corridor.top - 8);
+    context.fillRect(worldBounds.right - 15, exit.y + 4, 8, exit.height - 8);
     drawGate();
     drawBeamPath();
     drawSentry();
@@ -342,8 +442,8 @@
       drawCenteredText("THE SCRIBES' DRY ROOM", 190, 32, "#eee8d8");
       drawCenteredText("Connect the prism beam to the receiver.", 258, 18, "#d5d0c4");
       drawCenteredText("Select prism 1 and rotate with Q / E to open the gate.", 292, 18, "#d5d0c4");
-      drawCenteredText("Then guide the explorer through the safe corridor to the exit.", 326, 16, "#d5d0c4");
-      drawCenteredText("Use the lever or Space to distract the sentry briefly.", 358, 16, "#d5d0c4");
+      drawCenteredText("Use your 8-second setup window; ink rises for 70 seconds.", 326, 16, "#d5d0c4");
+      drawCenteredText("The slow sentry patrols the corridor. Use the lever to distract it.", 358, 16, "#d5d0c4");
       drawButton("Begin mission", beginButton);
       drawCenteredText("Enter to begin  |  Escape for menu", 492, 15, "#9ca6b2");
     } else if (state === GameState.PLAYING) {
