@@ -2,6 +2,7 @@
   const LOGICAL_WIDTH = 960;
   const LOGICAL_HEIGHT = 540;
   const FIXED_STEP = 1 / 60;
+  const INPUT_DEBOUNCE_MS = 180;
   const canvas = document.querySelector("#game");
   const context = canvas.getContext("2d");
 
@@ -18,6 +19,8 @@
   let missionElapsed = 0;
   let previousFrameTime = 0;
   let accumulator = 0;
+  const pressedKeys = new Set();
+  const lastActionTimes = new Map();
 
   const startButton = { x: 360, y: 318, width: 240, height: 52 };
   const beginButton = { x: 360, y: 420, width: 240, height: 52 };
@@ -123,43 +126,108 @@
     }
   }
 
+  function isTextEntryTarget(target) {
+    if (!target) {
+      return false;
+    }
+
+    if (target.isContentEditable) {
+      return true;
+    }
+
+    return typeof target.closest === "function"
+      && target.closest("input, textarea, select, button, a, [contenteditable='true'], [role='textbox'], [role='button']") !== null;
+  }
+
+  function runDebouncedAction(action, callback) {
+    const now = Date.now();
+    const previousTime = lastActionTimes.get(action);
+
+    if (previousTime !== undefined && now - previousTime < INPUT_DEBOUNCE_MS) {
+      return;
+    }
+
+    lastActionTimes.set(action, now);
+    callback();
+  }
+
   function handleKeyDown(event) {
-    if (event.key === "Enter") {
-      if (state === GameState.MENU) {
-        showMission();
-      } else if (state === GameState.MISSION) {
-        beginMission();
-      }
-    } else if (event.key.toLowerCase() === "r") {
-      resetMission();
-    } else if (event.key === "Escape") {
-      if (state === GameState.PLAYING) {
-        state = GameState.PAUSED;
-      } else if (state === GameState.PAUSED) {
-        state = GameState.PLAYING;
-      } else if (state === GameState.MISSION) {
-        state = GameState.MENU;
+    if (isTextEntryTarget(event.target)) {
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+    if (event.repeat || pressedKeys.has(key)) {
+      return;
+    }
+    pressedKeys.add(key);
+
+    if (key === "enter" && (state === GameState.MENU || state === GameState.MISSION)) {
+      runDebouncedAction("confirm", () => {
+        if (state === GameState.MENU) {
+          showMission();
+        } else {
+          beginMission();
+        }
+      });
+    } else if (key === "r" && state !== GameState.MENU) {
+      runDebouncedAction("reset", resetMission);
+    } else if (key === "escape") {
+      if (state === GameState.PLAYING || state === GameState.PAUSED || state === GameState.MISSION) {
+        runDebouncedAction("escape", () => {
+          if (state === GameState.PLAYING) {
+            state = GameState.PAUSED;
+          } else if (state === GameState.PAUSED) {
+            state = GameState.PLAYING;
+          } else if (state === GameState.MISSION) {
+            state = GameState.MENU;
+          }
+        });
       }
     }
   }
 
+  function handleKeyUp(event) {
+    pressedKeys.delete(event.key.toLowerCase());
+  }
+
+  function clearInputState() {
+    pressedKeys.clear();
+    lastActionTimes.clear();
+  }
+
+  function handleVisibilityChange() {
+    if (document.hidden) {
+      clearInputState();
+    }
+  }
+
   function handlePointerDown(event) {
+    canvas.focus();
+
     const bounds = canvas.getBoundingClientRect();
+    if (bounds.width === 0 || bounds.height === 0) {
+      return;
+    }
     const x = ((event.clientX - bounds.left) / bounds.width) * LOGICAL_WIDTH;
     const y = ((event.clientY - bounds.top) / bounds.height) * LOGICAL_HEIGHT;
 
     if (state === GameState.MENU && containsPoint(startButton, x, y)) {
-      showMission();
+      runDebouncedAction("confirm", showMission);
     } else if (state === GameState.MISSION && containsPoint(beginButton, x, y)) {
-      beginMission();
+      runDebouncedAction("confirm", beginMission);
     } else if ((state === GameState.PLAYING || state === GameState.PAUSED
       || state === GameState.LEVEL_COMPLETE || state === GameState.WIN)
       && containsPoint(resetButton, x, y)) {
-      resetMission();
+      runDebouncedAction("reset", resetMission);
     } else if (state === GameState.PLAYING && containsPoint(pauseButton, x, y)) {
-      state = GameState.PAUSED;
+      runDebouncedAction("pause", () => {
+        state = GameState.PAUSED;
+      });
     } else if (state === GameState.PAUSED && containsPoint(pauseButton, x, y)) {
-      state = GameState.PLAYING;
+      runDebouncedAction("resume", () => {
+        state = GameState.PLAYING;
+      });
     }
   }
 
@@ -182,6 +250,10 @@
   canvas.width = LOGICAL_WIDTH;
   canvas.height = LOGICAL_HEIGHT;
   window.addEventListener("keydown", handleKeyDown);
+  window.addEventListener("keyup", handleKeyUp);
+  window.addEventListener("blur", clearInputState);
+  canvas.addEventListener("blur", clearInputState);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
   canvas.addEventListener("pointerdown", handlePointerDown);
   window.requestAnimationFrame(frame);
 })();
