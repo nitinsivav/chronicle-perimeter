@@ -19,6 +19,7 @@
     PLAYING: "playing",
     PAUSED: "paused",
     LEVEL_COMPLETE: "levelComplete",
+    LEVEL_PREVIEW: "levelPreview",
     WIN: "win",
     GAME_OVER: "gameOver",
   });
@@ -60,6 +61,10 @@
   const beginButton = { x: 360, y: 420, width: 240, height: 52 };
   const resetButton = { x: 806, y: 22, width: 130, height: 40 };
   const pauseButton = { x: 662, y: 22, width: 130, height: 40 };
+  const retryLevelButton = { x: 256, y: 330, width: 200, height: 48 };
+  const nextLevelButton = { x: 504, y: 330, width: 200, height: 48 };
+  const previewRetryButton = { x: 256, y: 370, width: 200, height: 48 };
+  const previewMenuButton = { x: 504, y: 370, width: 200, height: 48 };
 
   function drawCenteredText(text, y, size, color) {
     context.fillStyle = color;
@@ -237,6 +242,42 @@
     context.lineWidth = 1;
     context.strokeRect(225, 461, 510, 30);
     drawCenteredText(text, 476, 14, "#eee8d8");
+  }
+
+  function drawResultPanel() {
+    context.fillStyle = "rgba(12, 16, 20, 0.95)";
+    context.fillRect(220, 130, 520, 300);
+    context.strokeStyle = "#b79b5d";
+    context.lineWidth = 2;
+    context.strokeRect(220, 130, 520, 300);
+    drawCenteredText("LEVEL 1 COMPLETE", 176, 28, "#e7bb55");
+    drawCenteredText("The receiver is aligned and the exit is reached.", 222, 17, "#eee8d8");
+    drawCenteredText(
+      `TIME ${missionElapsed.toFixed(1)}s     LIVES ${lives}     INK ${Math.round(getInkProgress() * 100)}%`,
+      272,
+      16,
+      "#b9c3c2",
+    );
+    drawButton("RETRY LEVEL", retryLevelButton);
+    drawButton("NEXT LEVEL", nextLevelButton);
+    drawCenteredText("R: retry    Enter: next level preview", 405, 14, "#9ca6b2");
+  }
+
+  function drawNextLevelPreview() {
+    context.fillStyle = "rgba(12, 16, 20, 0.95)";
+    context.fillRect(160, 120, 640, 320);
+    context.strokeStyle = "#b79b5d";
+    context.lineWidth = 2;
+    context.strokeRect(160, 120, 640, 320);
+    drawCenteredText("LEVEL 2 UNLOCKED", 160, 16, "#e7bb55");
+    drawCenteredText("THE DROWNED MARGIN", 202, 30, "#eee8d8");
+    drawCenteredText("Two beam routes, two receivers, three lower levers.", 252, 17, "#d5d0c4");
+    drawCenteredText("Two fast sentries. Water rises every 10 seconds;", 284, 17, "#d5d0c4");
+    drawCenteredText("each receiver lowers it by one band. Ink fills in 48 seconds.", 316, 17, "#d5d0c4");
+    drawCenteredText("Preview only: Level 2 gameplay is not built yet.", 348, 15, "#9ca6b2");
+    drawButton("REPLAY LEVEL 1", previewRetryButton);
+    drawButton("MAIN MENU", previewMenuButton);
+    drawCenteredText("R: replay    Escape: menu", 421, 13, "#9ca6b2");
   }
 
   function drawBeamPath() {
@@ -472,9 +513,9 @@
     } else if (state === GameState.LEVEL_COMPLETE) {
       drawMissionWorld();
       drawHud();
-      drawButton("Reset (R)", resetButton);
-      drawCenteredText("EXIT REACHED", 226, 28, "#e7bb55");
-      drawCenteredText("Level complete", 266, 18, "#eee8d8");
+      drawResultPanel();
+    } else if (state === GameState.LEVEL_PREVIEW) {
+      drawNextLevelPreview();
     } else if (state === GameState.WIN) {
       drawButton("Reset (R)", resetButton);
       drawCenteredText("YOU WIN", 340, 24, "#e7bb55");
@@ -516,8 +557,15 @@
       lives = 3;
       interactionMessage = "";
       interactionMessageTime = 0;
+      gateMessageCooldown = 0;
       pressedKeys.clear();
       state = GameState.PLAYING;
+    }
+  }
+
+  function showNextLevelPreview() {
+    if (state === GameState.LEVEL_COMPLETE) {
+      state = GameState.LEVEL_PREVIEW;
     }
   }
 
@@ -750,14 +798,18 @@
     }
     pressedKeys.add(key);
 
-    if (key === "enter" && (state === GameState.MENU || state === GameState.MISSION)) {
-      runDebouncedAction("confirm", () => {
-        if (state === GameState.MENU) {
-          showMission();
-        } else {
-          beginMission();
-        }
-      });
+    if (key === "enter") {
+      if (state === GameState.MENU || state === GameState.MISSION) {
+        runDebouncedAction("confirm", () => {
+          if (state === GameState.MENU) {
+            showMission();
+          } else {
+            beginMission();
+          }
+        });
+      } else if (state === GameState.LEVEL_COMPLETE) {
+        runDebouncedAction("next-level", showNextLevelPreview);
+      }
     } else if (key === "r" && state !== GameState.MENU) {
       runDebouncedAction("reset", resetMission);
     } else if (state === GameState.PLAYING && key >= "1" && key <= "4") {
@@ -769,13 +821,16 @@
       event.preventDefault();
       runDebouncedAction("lever", interactWithLever);
     } else if (key === "escape") {
-      if (state === GameState.PLAYING || state === GameState.PAUSED || state === GameState.MISSION) {
+      if (state === GameState.PLAYING || state === GameState.PAUSED
+        || state === GameState.MISSION || state === GameState.LEVEL_PREVIEW) {
         runDebouncedAction("escape", () => {
           if (state === GameState.PLAYING) {
             state = GameState.PAUSED;
           } else if (state === GameState.PAUSED) {
             state = GameState.PLAYING;
           } else if (state === GameState.MISSION) {
+            state = GameState.MENU;
+          } else if (state === GameState.LEVEL_PREVIEW) {
             state = GameState.MENU;
           }
         });
@@ -812,8 +867,18 @@
       runDebouncedAction("confirm", showMission);
     } else if (state === GameState.MISSION && containsPoint(beginButton, x, y)) {
       runDebouncedAction("confirm", beginMission);
+    } else if (state === GameState.LEVEL_COMPLETE && containsPoint(retryLevelButton, x, y)) {
+      runDebouncedAction("retry-level", resetMission);
+    } else if (state === GameState.LEVEL_COMPLETE && containsPoint(nextLevelButton, x, y)) {
+      runDebouncedAction("next-level", showNextLevelPreview);
+    } else if (state === GameState.LEVEL_PREVIEW && containsPoint(previewRetryButton, x, y)) {
+      runDebouncedAction("retry-level", resetMission);
+    } else if (state === GameState.LEVEL_PREVIEW && containsPoint(previewMenuButton, x, y)) {
+      runDebouncedAction("preview-menu", () => {
+        state = GameState.MENU;
+      });
     } else if ((state === GameState.PLAYING || state === GameState.PAUSED
-      || state === GameState.LEVEL_COMPLETE || state === GameState.WIN || state === GameState.GAME_OVER)
+      || state === GameState.WIN || state === GameState.GAME_OVER)
       && containsPoint(resetButton, x, y)) {
       runDebouncedAction("reset", resetMission);
     } else if (state === GameState.PLAYING && containsPoint(pauseButton, x, y)) {
