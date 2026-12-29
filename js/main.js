@@ -8,6 +8,9 @@
   const SETUP_DURATION = 6;
   const INK_FILL_DURATION = 70;
   const INK_MAX_RISE = 122;
+  const LEVEL_TWO_INK_DURATION = 48;
+  const WATER_BAND_HEIGHT = 48;
+  const MAX_WATER_BAND = 4;
   const SENTRY_COLLISION_MARGIN = 4;
   const HIT_INVULNERABILITY_DURATION = 1.5;
   const canvas = document.querySelector("#game");
@@ -19,12 +22,12 @@
     PLAYING: "playing",
     PAUSED: "paused",
     LEVEL_COMPLETE: "levelComplete",
-    LEVEL_PREVIEW: "levelPreview",
     WIN: "win",
     GAME_OVER: "gameOver",
   });
 
   let state = GameState.MENU;
+  let currentLevel = 1;
   let missionElapsed = 0;
   let previousFrameTime = 0;
   let accumulator = 0;
@@ -36,11 +39,46 @@
   const spawnPoint = { x: 88, y: 304 };
   const explorer = { x: spawnPoint.x, y: spawnPoint.y };
   const exit = { x: 850, y: 276, width: 38, height: 56 };
-  const sentry = { x: 330, y: 304, radius: 13, minX: 280, maxX: 690, speed: 42, direction: 1 };
-  const lever = { x: 760, y: 350, interactionRadius: 52, hitRadius: 24 };
-  const beamSource = { x: 160, y: 304, direction: 0 };
-  const prisms = [{ x: 450, y: 304, rotation: 0, size: 22 }];
-  const receiver = { x: 450, y: 154, radius: 17 };
+  const levelOneSentries = [
+    { x: 330, homeX: 330, y: 304, radius: 13, minX: 280, maxX: 690, speed: 42, direction: 1, homeDirection: 1 },
+  ];
+  const levelTwoSentries = [
+    { x: 300, homeX: 300, y: 304, radius: 13, minX: 200, maxX: 520, speed: 82, direction: 1, homeDirection: 1 },
+    { x: 700, homeX: 700, y: 236, radius: 13, minX: 590, maxX: 780, speed: 74, direction: -1, homeDirection: -1 },
+  ];
+  const levelOneLevers = [
+    { x: 760, y: 350, interactionRadius: 52, hitRadius: 24, used: false },
+  ];
+  const levelTwoLevers = [
+    { x: 230, y: 380, interactionRadius: 52, hitRadius: 24, used: false },
+    { x: 480, y: 380, interactionRadius: 52, hitRadius: 24, used: false },
+    { x: 730, y: 380, interactionRadius: 52, hitRadius: 24, used: false },
+  ];
+  let sentries = levelOneSentries;
+  let levers = levelOneLevers;
+  const levelOnePrisms = [{ x: 450, y: 304, rotation: 0, size: 22 }];
+  const levelTwoPrisms = [
+    { x: 370, y: 190, rotation: 0, size: 22 },
+    { x: 610, y: 280, rotation: 0, size: 22 },
+  ];
+  let prisms = levelOnePrisms;
+  const levelOneRoute = {
+    source: { x: 160, y: 304, direction: 0 },
+    prism: levelOnePrisms[0],
+    receiver: { x: 450, y: 154, radius: 17 },
+  };
+  const levelTwoRoutes = [
+    {
+      source: { x: 150, y: 190, direction: 0 },
+      prism: levelTwoPrisms[0],
+      receiver: { x: 370, y: 132, radius: 17 },
+    },
+    {
+      source: { x: 150, y: 280, direction: 0 },
+      prism: levelTwoPrisms[1],
+      receiver: { x: 610, y: 222, radius: 17 },
+    },
+  ];
   const beamDirections = [
     { x: 1, y: 0 },
     { x: 0, y: 1 },
@@ -49,13 +87,19 @@
   ];
   let selectedPrismIndex = 0;
   let beamSegments = [];
+  let receiverStates = [false];
+  let receiverActivated = [false];
   let receiverActive = false;
+  let waterBand = 0;
+  let nextWaterRiseAt = 10;
+  let inkWarningShown = false;
   let lives = 3;
   let sentryDisabledTime = 0;
   let hitInvulnerability = 0;
   let interactionMessage = "";
   let interactionMessageTime = 0;
   let gateMessageCooldown = 0;
+  let gameOverReason = "";
 
   const startButton = { x: 360, y: 318, width: 240, height: 52 };
   const beginButton = { x: 360, y: 420, width: 240, height: 52 };
@@ -63,8 +107,6 @@
   const pauseButton = { x: 662, y: 22, width: 130, height: 40 };
   const retryLevelButton = { x: 256, y: 330, width: 200, height: 48 };
   const nextLevelButton = { x: 504, y: 330, width: 200, height: 48 };
-  const previewRetryButton = { x: 256, y: 370, width: 200, height: 48 };
-  const previewMenuButton = { x: 504, y: 370, width: 200, height: 48 };
 
   function drawCenteredText(text, y, size, color) {
     context.fillStyle = color;
@@ -88,14 +130,24 @@
   }
 
   function drawHud() {
+    const levelTitle = currentLevel === 1
+      ? "LEVEL 1  |  THE SCRIBES' DRY ROOM"
+      : "LEVEL 2  |  THE DROWNED MARGIN";
+    const activeReceiverCount = receiverStates.filter(Boolean).length;
     context.textAlign = "left";
     context.textBaseline = "top";
     context.fillStyle = "#eee8d8";
     context.font = '16px "Segoe UI", sans-serif';
-    context.fillText("LEVEL 1  |  THE SCRIBES' DRY ROOM", 24, 32);
+    context.fillText(levelTitle, 24, 32);
     context.fillText(`TIME  ${missionElapsed.toFixed(1)}s`, 24, 58);
     context.fillStyle = receiverActive ? "#9bc58b" : "#c5a45b";
-    context.fillText(receiverActive ? "ROUTE CONNECTED" : "ROUTE INCOMPLETE", 380, 32);
+    context.fillText(
+      currentLevel === 1
+        ? receiverActive ? "ROUTE CONNECTED" : "ROUTE INCOMPLETE"
+        : `RECEIVERS ${activeReceiverCount}/${prisms.length}`,
+      380,
+      32,
+    );
     context.fillStyle = "#b9c3c2";
     context.fillText(`PRISM ${selectedPrismIndex + 1}  /  ${prisms[selectedPrismIndex].rotation * 90} DEG`, 380, 58);
     context.fillStyle = "#eee8d8";
@@ -104,12 +156,21 @@
     context.fillText(receiverActive ? "GATE OPEN" : "GATE SEALED", 570, 58);
 
     const inkProgress = getInkProgress();
-    const inkLabel = missionElapsed < SETUP_DURATION
-      ? `SETUP ${Math.max(0, SETUP_DURATION - missionElapsed).toFixed(1)}s`
-      : inkProgress < 1
-        ? `INK ${Math.max(0, INK_FILL_DURATION - (missionElapsed - SETUP_DURATION)).toFixed(1)}s`
-        : "INK FULL - CONTROLS SAFE";
-    context.fillStyle = "#b9c3c2";
+    const inkRemaining = currentLevel === 1
+      ? INK_FILL_DURATION - Math.max(0, missionElapsed - SETUP_DURATION)
+      : LEVEL_TWO_INK_DURATION - missionElapsed;
+    const inkLabel = currentLevel === 1
+      ? missionElapsed < SETUP_DURATION
+        ? `SETUP ${Math.max(0, SETUP_DURATION - missionElapsed).toFixed(1)}s`
+        : inkProgress < 1
+          ? `INK ${Math.max(0, inkRemaining).toFixed(1)}s`
+          : "INK FULL - CONTROLS SAFE"
+      : inkRemaining <= 0
+        ? "INK FULL"
+        : inkRemaining <= 15
+          ? `WARNING ${inkRemaining.toFixed(1)}s`
+          : `INK ${inkRemaining.toFixed(1)}s  /  WATER BAND ${waterBand}`;
+    context.fillStyle = currentLevel === 2 && inkRemaining <= 15 ? "#e28e72" : "#b9c3c2";
     context.font = '12px "Segoe UI", sans-serif';
     context.fillText(inkLabel, 24, 82);
     context.fillStyle = "#28363d";
@@ -122,11 +183,17 @@
   }
 
   function getInkProgress() {
-    return Math.max(0, Math.min(1, (missionElapsed - SETUP_DURATION) / INK_FILL_DURATION));
+    const elapsedInk = currentLevel === 1
+      ? missionElapsed - SETUP_DURATION
+      : missionElapsed;
+    const duration = currentLevel === 1 ? INK_FILL_DURATION : LEVEL_TWO_INK_DURATION;
+    return Math.max(0, Math.min(1, elapsedInk / duration));
   }
 
   function getInkSurfaceY() {
-    return worldBounds.bottom - INK_MAX_RISE * getInkProgress();
+    return currentLevel === 1
+      ? worldBounds.bottom - INK_MAX_RISE * getInkProgress()
+      : worldBounds.bottom - waterBand * WATER_BAND_HEIGHT;
   }
 
   function drawInk() {
@@ -136,14 +203,16 @@
       return;
     }
 
-    context.fillStyle = "rgba(15, 42, 52, 0.92)";
+    context.fillStyle = currentLevel === 1
+      ? "rgba(15, 42, 52, 0.92)"
+      : "rgba(16, 56, 73, 0.94)";
     context.fillRect(
       worldBounds.left + 5,
       surfaceY,
       worldBounds.right - worldBounds.left - 10,
       Math.max(0, inkHeight - 5),
     );
-    context.strokeStyle = "#5f9ba1";
+    context.strokeStyle = currentLevel === 1 ? "#5f9ba1" : "#66b7c4";
     context.lineWidth = 2;
     context.beginPath();
     for (let x = worldBounds.left + 6; x <= worldBounds.right - 6; x += 16) {
@@ -175,7 +244,11 @@
     context.fillRect(x - 3, y + 29, width + 6, 5);
   }
 
-  function drawSentry() {
+  function getCurrentRoutes() {
+    return currentLevel === 1 ? [levelOneRoute] : levelTwoRoutes;
+  }
+
+  function drawSentry(sentry, index) {
     const disabled = sentryDisabledTime > 0;
     context.fillStyle = disabled ? "#708d88" : "#a94e4b";
     context.beginPath();
@@ -193,13 +266,21 @@
     context.font = '11px "Segoe UI", sans-serif';
     context.textAlign = "center";
     context.textBaseline = "bottom";
-    context.fillText(disabled ? "DISTRACTED" : "SENTRY", sentry.x, sentry.y - 17);
+    context.fillText(
+      disabled ? "DISTRACTED" : `SENTRY ${index + 1}`,
+      sentry.x,
+      sentry.y - 17,
+    );
   }
 
-  function drawLever() {
+  function drawLever(lever, index) {
     const playerNear = Math.hypot(explorer.x - lever.x, explorer.y - lever.y)
       <= lever.interactionRadius;
-    context.fillStyle = sentryDisabledTime > 0 ? "#6e9a80" : "#9b7950";
+    const submerged = isLeverSubmerged(lever);
+    const active = currentLevel === 1 && sentryDisabledTime > 0;
+    context.fillStyle = submerged || lever.used
+      ? "#46585c"
+      : active ? "#6e9a80" : "#9b7950";
     context.fillRect(lever.x - 12, lever.y + 8, 24, 8);
     context.strokeStyle = "#d6c39b";
     context.lineWidth = 3;
@@ -215,7 +296,11 @@
     context.font = '12px "Segoe UI", sans-serif';
     context.textAlign = "center";
     context.textBaseline = "bottom";
-    context.fillText("LEVER", lever.x, lever.y - 17);
+    context.fillText(
+      currentLevel === 1 ? "LEVER" : `LEVER ${index + 1}`,
+      lever.x,
+      lever.y - 17,
+    );
     if (playerNear) {
       context.strokeStyle = "#e7bb55";
       context.lineWidth = 1;
@@ -227,10 +312,22 @@
 
   function drawInteractionMessage() {
     let text = interactionMessageTime > 0 ? interactionMessage : "";
-    if (!text && Math.hypot(explorer.x - lever.x, explorer.y - lever.y) <= lever.interactionRadius) {
-      text = sentryDisabledTime > 0
-        ? `Sentry distracted: ${sentryDisabledTime.toFixed(1)}s`
-        : "Press Space or click the lever to distract the sentry";
+    const nearbyLeverIndex = levers.findIndex((lever) => (
+      Math.hypot(explorer.x - lever.x, explorer.y - lever.y) <= lever.interactionRadius
+    ));
+    if (!text && nearbyLeverIndex !== -1) {
+      const lever = levers[nearbyLeverIndex];
+      if (currentLevel === 1) {
+        text = sentryDisabledTime > 0
+          ? `Sentry distracted: ${sentryDisabledTime.toFixed(1)}s`
+          : "Press Space or click the lever to distract the sentry";
+      } else if (isLeverSubmerged(lever)) {
+        text = "This lever is submerged.";
+      } else if (lever.used) {
+        text = "This pump lever has already been used.";
+      } else {
+        text = "Press Space or click the lever to lower water one band.";
+      }
     }
     if (!text) {
       return;
@@ -245,39 +342,59 @@
   }
 
   function drawResultPanel() {
+    const finalLevel = currentLevel === 2;
     context.fillStyle = "rgba(12, 16, 20, 0.95)";
     context.fillRect(220, 130, 520, 300);
     context.strokeStyle = "#b79b5d";
     context.lineWidth = 2;
     context.strokeRect(220, 130, 520, 300);
-    drawCenteredText("LEVEL 1 COMPLETE", 176, 28, "#e7bb55");
-    drawCenteredText("The receiver is aligned and the exit is reached.", 222, 17, "#eee8d8");
+    drawCenteredText(finalLevel ? "THE DROWNED MARGIN COMPLETE" : "LEVEL 1 COMPLETE", 176, 26, "#e7bb55");
+    drawCenteredText(
+      finalLevel ? "Both receivers are active and the explorer escaped." : "The receiver is aligned and the exit is reached.",
+      222,
+      17,
+      "#eee8d8",
+    );
     drawCenteredText(
       `TIME ${missionElapsed.toFixed(1)}s     LIVES ${lives}     INK ${Math.round(getInkProgress() * 100)}%`,
       272,
       16,
       "#b9c3c2",
     );
-    drawButton("RETRY LEVEL", retryLevelButton);
-    drawButton("NEXT LEVEL", nextLevelButton);
-    drawCenteredText("R: retry    Enter: next level preview", 405, 14, "#9ca6b2");
+    drawButton(finalLevel ? "RETRY LEVEL 2" : "RETRY LEVEL 1", retryLevelButton);
+    drawButton(finalLevel ? "MAIN MENU" : "NEXT LEVEL", nextLevelButton);
+    drawCenteredText(
+      finalLevel ? "R: retry level 2    Enter: menu" : "R: retry    Enter: next level",
+      405,
+      14,
+      "#9ca6b2",
+    );
   }
 
-  function drawNextLevelPreview() {
-    context.fillStyle = "rgba(12, 16, 20, 0.95)";
-    context.fillRect(160, 120, 640, 320);
-    context.strokeStyle = "#b79b5d";
-    context.lineWidth = 2;
-    context.strokeRect(160, 120, 640, 320);
-    drawCenteredText("LEVEL 2 UNLOCKED", 160, 16, "#e7bb55");
-    drawCenteredText("THE DROWNED MARGIN", 202, 30, "#eee8d8");
-    drawCenteredText("Two beam routes, two receivers, three lower levers.", 252, 17, "#d5d0c4");
-    drawCenteredText("Two fast sentries. Water rises every 10 seconds;", 284, 17, "#d5d0c4");
-    drawCenteredText("each receiver lowers it by one band. Ink fills in 48 seconds.", 316, 17, "#d5d0c4");
-    drawCenteredText("Preview only: Level 2 gameplay is not built yet.", 348, 15, "#9ca6b2");
-    drawButton("REPLAY LEVEL 1", previewRetryButton);
-    drawButton("MAIN MENU", previewMenuButton);
-    drawCenteredText("R: replay    Escape: menu", 421, 13, "#9ca6b2");
+  function drawMissionBriefing() {
+    if (currentLevel === 1) {
+      drawCenteredText("MISSION 1", 132, 18, "#e7bb55");
+      drawCenteredText("THE SCRIBES' DRY ROOM", 190, 32, "#eee8d8");
+      drawCenteredText("Click or press 1 to select the prism; rotate it with Q / E.", 258, 16, "#d5d0c4");
+      drawCenteredText("Connect the beam to open the gate, then move with WASD / arrows.", 290, 16, "#d5d0c4");
+      drawCenteredText("Reach the right exit. You have a 6-second setup window.", 322, 16, "#d5d0c4");
+      drawCenteredText("Ink rises for 70 seconds and stops below the controls.", 354, 16, "#d5d0c4");
+      drawCenteredText("Avoid the slow sentry; Space near the lever distracts it for 6 seconds.", 386, 15, "#d5d0c4");
+      drawButton("Begin mission", beginButton);
+      drawCenteredText("Enter to begin  |  Escape for menu", 492, 15, "#9ca6b2");
+      return;
+    }
+
+    drawCenteredText("MISSION 2", 112, 18, "#75b5c3");
+    drawCenteredText("THE DROWNED MARGIN", 158, 30, "#eee8d8");
+    drawCenteredText("Align both split beam routes with their receivers.", 208, 16, "#d5d0c4");
+    drawCenteredText("Select prisms with 1 / 2; rotate with Q / E.", 238, 16, "#d5d0c4");
+    drawCenteredText("Receivers and nearby pump levers lower water by one band.", 268, 16, "#d5d0c4");
+    drawCenteredText("Water rises every 10 seconds; submerged levers cannot be used.", 298, 16, "#d5d0c4");
+    drawCenteredText("Escape the two fast sentries and reach the exit within 48 seconds.", 328, 15, "#d5d0c4");
+    drawCenteredText("Final 15 seconds trigger a warning.", 354, 15, "#cf9c74");
+    drawButton("Begin mission", beginButton);
+    drawCenteredText("Enter to begin  |  Escape for menu", 492, 15, "#9ca6b2");
   }
 
   function drawBeamPath() {
@@ -327,23 +444,26 @@
     context.fillText(`${index + 1}  ${prism.rotation * 90} DEG`, prism.x, prism.y + 27);
   }
 
-  function drawReceiver() {
+  function drawReceiver(receiver, isActive, index) {
     context.beginPath();
     context.arc(receiver.x, receiver.y, receiver.radius + 6, 0, Math.PI * 2);
-    context.fillStyle = receiverActive ? "rgba(137, 190, 119, 0.24)" : "rgba(122, 133, 134, 0.18)";
+    context.fillStyle = isActive ? "rgba(137, 190, 119, 0.24)" : "rgba(122, 133, 134, 0.18)";
     context.fill();
     context.beginPath();
     context.arc(receiver.x, receiver.y, receiver.radius, 0, Math.PI * 2);
-    context.fillStyle = receiverActive ? "#9bc58b" : "#566266";
+    context.fillStyle = isActive ? "#9bc58b" : "#566266";
     context.fill();
-    context.strokeStyle = receiverActive ? "#d7f0bd" : "#9ba6a2";
+    context.strokeStyle = isActive ? "#d7f0bd" : "#9ba6a2";
     context.lineWidth = 3;
     context.stroke();
     context.fillStyle = "#d5d0c4";
     context.font = '13px "Segoe UI", sans-serif';
     context.textAlign = "center";
     context.textBaseline = "bottom";
-    context.fillText(receiverActive ? "RECEIVER ACTIVE" : "RECEIVER", receiver.x, receiver.y - 27);
+    const label = isActive
+      ? currentLevel === 1 ? "RECEIVER ACTIVE" : `RECEIVER ${index + 1} ACTIVE`
+      : currentLevel === 1 ? "RECEIVER" : `RECEIVER ${index + 1}`;
+    context.fillText(label, receiver.x, receiver.y - 27);
   }
 
   function drawGate() {
@@ -386,7 +506,7 @@
   function drawMissionWorld() {
     const worldWidth = worldBounds.right - worldBounds.left;
 
-    context.fillStyle = "#282c2d";
+    context.fillStyle = currentLevel === 1 ? "#282c2d" : "#1d2c32";
     context.fillRect(
       worldBounds.left,
       worldBounds.top,
@@ -399,9 +519,9 @@
     }
     drawBookcase(worldBounds.left + 30, worldBounds.top + 18, 235);
     drawBookcase(worldBounds.right - 265, worldBounds.top + 18, 235);
-    context.fillStyle = "#473f32";
+    context.fillStyle = currentLevel === 1 ? "#473f32" : "#384147";
     context.fillRect(worldBounds.left + 12, corridor.top, worldWidth - 24, corridor.bottom - corridor.top);
-    context.fillStyle = "#5b5140";
+    context.fillStyle = currentLevel === 1 ? "#5b5140" : "#52646a";
     context.fillRect(worldBounds.left + 12, corridor.top + 3, worldWidth - 24, 3);
     drawInk();
 
@@ -427,8 +547,23 @@
     context.fillRect(worldBounds.right - 15, exit.y + 4, 8, exit.height - 8);
     drawGate();
     drawBeamPath();
-    drawSentry();
-    drawLever();
+    sentries.forEach(drawSentry);
+    levers.forEach(drawLever);
+
+    const routes = getCurrentRoutes();
+    routes.forEach((route, index) => {
+      context.fillStyle = "#d5d0c4";
+      context.font = '14px "Segoe UI", sans-serif';
+      context.textAlign = "center";
+      context.textBaseline = "bottom";
+      context.fillText(`SOURCE ${index + 1}`, route.source.x, route.source.y - 19);
+      context.fillStyle = "#f4c85f";
+      context.beginPath();
+      context.arc(route.source.x, route.source.y, 9, 0, Math.PI * 2);
+      context.fill();
+      drawReceiver(route.receiver, receiverStates[index], index);
+    });
+    prisms.forEach(drawPrism);
 
     context.fillStyle = "#e7bb55";
     context.beginPath();
@@ -439,17 +574,6 @@
     context.textAlign = "left";
     context.textBaseline = "bottom";
     context.fillText("SPAWN", spawnPoint.x - 24, spawnPoint.y - 15);
-
-    context.fillStyle = "#d5d0c4";
-    context.textAlign = "center";
-    context.textBaseline = "bottom";
-    context.fillText("SOURCE", beamSource.x, beamSource.y - 19);
-    context.fillStyle = "#f4c85f";
-    context.beginPath();
-    context.arc(beamSource.x, beamSource.y, 9, 0, Math.PI * 2);
-    context.fill();
-    drawReceiver();
-    prisms.forEach(drawPrism);
 
     context.fillStyle = "#6b9b70";
     context.fillRect(exit.x, exit.y, exit.width, exit.height);
@@ -486,15 +610,7 @@
       drawButton("Start", startButton);
       drawCenteredText("Enter to continue", 400, 16, "#9ca6b2");
     } else if (state === GameState.MISSION) {
-      drawCenteredText("MISSION 1", 132, 18, "#e7bb55");
-      drawCenteredText("THE SCRIBES' DRY ROOM", 190, 32, "#eee8d8");
-      drawCenteredText("Click or press 1 to select the prism; rotate it with Q / E.", 258, 16, "#d5d0c4");
-      drawCenteredText("Connect the beam to open the gate, then move with WASD / arrows.", 290, 16, "#d5d0c4");
-      drawCenteredText("Reach the right exit. You have a 6-second setup window.", 322, 16, "#d5d0c4");
-      drawCenteredText("Ink rises for 70 seconds and stops below the controls.", 354, 16, "#d5d0c4");
-      drawCenteredText("Avoid the slow sentry; Space near the lever distracts it for 6 seconds.", 386, 15, "#d5d0c4");
-      drawButton("Begin mission", beginButton);
-      drawCenteredText("Enter to begin  |  Escape for menu", 492, 15, "#9ca6b2");
+      drawMissionBriefing();
     } else if (state === GameState.PLAYING) {
       drawMissionWorld();
       drawHud();
@@ -514,59 +630,74 @@
       drawMissionWorld();
       drawHud();
       drawResultPanel();
-    } else if (state === GameState.LEVEL_PREVIEW) {
-      drawNextLevelPreview();
     } else if (state === GameState.WIN) {
-      drawButton("Reset (R)", resetButton);
-      drawCenteredText("YOU WIN", 340, 24, "#e7bb55");
+      drawMissionWorld();
+      drawHud();
+      drawResultPanel();
     } else if (state === GameState.GAME_OVER) {
       drawMissionWorld();
       drawHud();
       drawButton("Reset (R)", resetButton);
-      drawCenteredText("NO LIVES LEFT", 226, 28, "#e7bb55");
+      drawCenteredText(gameOverReason || "MISSION FAILED", 226, 28, "#e7bb55");
       drawCenteredText("Press R or Reset to retry", 266, 18, "#eee8d8");
     }
   }
 
   function showMission() {
     if (state === GameState.MENU) {
+      currentLevel = 1;
       state = GameState.MISSION;
     }
   }
 
   function beginMission() {
     if (state === GameState.MISSION) {
-      missionElapsed = 0;
-      resetExplorer();
-      resetPuzzle();
-      resetSentry();
-      lives = 3;
-      interactionMessage = "";
-      interactionMessageTime = 0;
-      pressedKeys.clear();
+      initializeLevel();
       state = GameState.PLAYING;
     }
   }
 
   function resetMission() {
     if (state !== GameState.MENU) {
-      missionElapsed = 0;
-      resetExplorer();
-      resetPuzzle();
-      resetSentry();
-      lives = 3;
-      interactionMessage = "";
-      interactionMessageTime = 0;
-      gateMessageCooldown = 0;
-      pressedKeys.clear();
+      initializeLevel();
       state = GameState.PLAYING;
     }
   }
 
-  function showNextLevelPreview() {
+  function showNextLevel() {
     if (state === GameState.LEVEL_COMPLETE) {
-      state = GameState.LEVEL_PREVIEW;
+      currentLevel = 2;
+      state = GameState.MISSION;
     }
+  }
+
+  function returnToMenu() {
+    state = GameState.MENU;
+    currentLevel = 1;
+    pressedKeys.clear();
+  }
+
+  function initializeLevel() {
+    const levelTwo = currentLevel === 2;
+    missionElapsed = 0;
+    sentries = levelTwo ? levelTwoSentries : levelOneSentries;
+    levers = levelTwo ? levelTwoLevers : levelOneLevers;
+    prisms = levelTwo ? levelTwoPrisms : levelOnePrisms;
+    receiverStates = prisms.map(() => false);
+    receiverActivated = prisms.map(() => false);
+    waterBand = levelTwo ? 2 : 0;
+    nextWaterRiseAt = 10;
+    inkWarningShown = false;
+    lives = 3;
+    gameOverReason = "";
+    interactionMessage = "";
+    interactionMessageTime = 0;
+    sentryDisabledTime = 0;
+    gateMessageCooldown = 0;
+    resetExplorer();
+    resetPuzzle();
+    resetSentry();
+    pressedKeys.clear();
   }
 
   function resetExplorer() {
@@ -575,8 +706,10 @@
   }
 
   function resetSentry() {
-    sentry.x = 330;
-    sentry.direction = 1;
+    sentries.forEach((sentry) => {
+      sentry.x = sentry.homeX;
+      sentry.direction = sentry.homeDirection;
+    });
     sentryDisabledTime = 0;
     hitInvulnerability = 0;
     gateMessageCooldown = 0;
@@ -592,11 +725,21 @@
       return;
     }
 
-    const distance = Math.hypot(explorer.x - lever.x, explorer.y - lever.y);
-    if (distance > lever.interactionRadius) {
+    const nearbyLever = levers.find((lever) => (
+      Math.hypot(explorer.x - lever.x, explorer.y - lever.y) <= lever.interactionRadius
+    ));
+    if (!nearbyLever) {
       showMessage("Move closer to the lever to use it.");
-    } else if (sentryDisabledTime > 0) {
+    } else if (currentLevel === 1 && sentryDisabledTime > 0) {
       showMessage("The sentry is already distracted.");
+    } else if (currentLevel === 2 && isLeverSubmerged(nearbyLever)) {
+      showMessage("That lever is submerged and cannot be reached.");
+    } else if (currentLevel === 2 && nearbyLever.used) {
+      showMessage("That pump lever has already been used.");
+    } else if (currentLevel === 2) {
+      nearbyLever.used = true;
+      waterBand = Math.max(0, waterBand - 1);
+      showMessage(`Pump engaged. Water lowered to band ${waterBand}.`);
     } else {
       sentryDisabledTime = 6;
       showMessage("Lever pulled. Sentry distracted for 6 seconds.");
@@ -607,8 +750,15 @@
     prisms.forEach((prism) => {
       prism.rotation = 0;
     });
+    levers.forEach((lever) => {
+      lever.used = false;
+    });
     selectedPrismIndex = 0;
     updateBeamRoute();
+  }
+
+  function isLeverSubmerged(lever) {
+    return currentLevel === 2 && getInkSurfaceY() <= lever.y + 8;
   }
 
   function getBeamBoundary(origin, direction) {
@@ -637,19 +787,36 @@
   }
 
   function updateBeamRoute() {
-    const prism = prisms[0];
-    const directionIndex = (beamSource.direction + 1 + prism.rotation) % beamDirections.length;
-    const direction = beamDirections[directionIndex];
-    const boundary = getBeamBoundary(prism, direction);
-    const receiverDistance = getRayDistance(prism, direction, receiver);
-    const boundaryDistance = Math.abs(boundary.x - prism.x) + Math.abs(boundary.y - prism.y);
+    const routes = getCurrentRoutes();
+    beamSegments = [];
+    routes.forEach((route, index) => {
+      const prism = route.prism;
+      const directionIndex = (
+        route.source.direction + 1 + prism.rotation
+      ) % beamDirections.length;
+      const direction = beamDirections[directionIndex];
+      const boundary = getBeamBoundary(prism, direction);
+      const receiverDistance = getRayDistance(prism, direction, route.receiver);
+      const boundaryDistance = Math.abs(boundary.x - prism.x) + Math.abs(boundary.y - prism.y);
+      const reachedReceiver = receiverDistance !== null && receiverDistance <= boundaryDistance;
 
-    receiverActive = receiverDistance !== null && receiverDistance <= boundaryDistance;
-    const endpoint = receiverActive ? receiver : boundary;
-    beamSegments = [
-      { start: beamSource, end: prism },
-      { start: prism, end: endpoint },
-    ];
+      if (currentLevel === 1) {
+        receiverStates[index] = reachedReceiver;
+      } else if (reachedReceiver && !receiverActivated[index]) {
+        receiverActivated[index] = true;
+        receiverStates[index] = true;
+        waterBand = Math.max(0, waterBand - 1);
+        showMessage(`Receiver ${index + 1} activated. Water lowered to band ${waterBand}.`);
+      }
+
+      beamSegments.push(
+        { start: route.source, end: prism },
+        { start: prism, end: reachedReceiver ? route.receiver : boundary },
+      );
+    });
+    receiverActive = currentLevel === 1
+      ? receiverStates[0]
+      : receiverStates.every(Boolean);
   }
 
   function rotateSelectedPrism(turns) {
@@ -678,14 +845,36 @@
     interactionMessageTime = Math.max(0, interactionMessageTime - deltaTime);
     gateMessageCooldown = Math.max(0, gateMessageCooldown - deltaTime);
     hitInvulnerability = Math.max(0, hitInvulnerability - deltaTime);
-    if (sentryDisabledTime > 0) {
+    if (currentLevel === 2) {
+      while (missionElapsed >= nextWaterRiseAt) {
+        if (waterBand < MAX_WATER_BAND) {
+          waterBand += 1;
+          showMessage(`Water rose to band ${waterBand}.`);
+        }
+        nextWaterRiseAt += 10;
+      }
+      if (!inkWarningShown && missionElapsed >= LEVEL_TWO_INK_DURATION - 15) {
+        inkWarningShown = true;
+        showMessage("Warning: the ink is almost full!");
+      }
+      if (missionElapsed >= LEVEL_TWO_INK_DURATION) {
+        state = GameState.GAME_OVER;
+        gameOverReason = "THE INK HAS FLOODED THE ROOM";
+        pressedKeys.clear();
+        return;
+      }
+    }
+
+    if (currentLevel === 1 && sentryDisabledTime > 0) {
       sentryDisabledTime = Math.max(0, sentryDisabledTime - deltaTime);
     } else {
-      sentry.x += sentry.direction * sentry.speed * deltaTime;
-      if (sentry.x <= sentry.minX || sentry.x >= sentry.maxX) {
-        sentry.x = Math.max(sentry.minX, Math.min(sentry.maxX, sentry.x));
-        sentry.direction *= -1;
-      }
+      sentries.forEach((sentry) => {
+        sentry.x += sentry.direction * sentry.speed * deltaTime;
+        if (sentry.x <= sentry.minX || sentry.x >= sentry.maxX) {
+          sentry.x = Math.max(sentry.minX, Math.min(sentry.maxX, sentry.x));
+          sentry.direction *= -1;
+        }
+      });
     }
 
     const movingRight = pressedKeys.has("d") || pressedKeys.has("arrowright");
@@ -735,15 +924,19 @@
     explorer.x = nextX;
     explorer.y = nextY;
 
-    const sentryDistance = Math.hypot(explorer.x - sentry.x, explorer.y - sentry.y);
-    if (sentryDisabledTime === 0 && hitInvulnerability === 0
-      && sentryDistance <= PLAYER_RADIUS + sentry.radius - SENTRY_COLLISION_MARGIN) {
+    const collidedSentry = sentries.find((sentry) => (
+      !(currentLevel === 1 && sentryDisabledTime > 0)
+        && Math.hypot(explorer.x - sentry.x, explorer.y - sentry.y)
+          <= PLAYER_RADIUS + sentry.radius - SENTRY_COLLISION_MARGIN
+    ));
+    if (collidedSentry && hitInvulnerability === 0) {
       lives -= 1;
       resetExplorer();
       pressedKeys.clear();
       hitInvulnerability = HIT_INVULNERABILITY_DURATION;
       if (lives === 0) {
         state = GameState.GAME_OVER;
+        gameOverReason = "NO LIVES LEFT";
         showMessage("The sentry caught you. No lives remain.");
         return;
       }
@@ -757,7 +950,7 @@
     const exitDistanceY = explorer.y - nearestExitY;
     if (receiverActive && exitDistanceX * exitDistanceX + exitDistanceY * exitDistanceY
       <= PLAYER_RADIUS * PLAYER_RADIUS) {
-      state = GameState.LEVEL_COMPLETE;
+      state = currentLevel === 1 ? GameState.LEVEL_COMPLETE : GameState.WIN;
       pressedKeys.clear();
     }
   }
@@ -808,7 +1001,9 @@
           }
         });
       } else if (state === GameState.LEVEL_COMPLETE) {
-        runDebouncedAction("next-level", showNextLevelPreview);
+        runDebouncedAction("next-level", showNextLevel);
+      } else if (state === GameState.WIN) {
+        runDebouncedAction("confirm", returnToMenu);
       }
     } else if (key === "r" && state !== GameState.MENU) {
       runDebouncedAction("reset", resetMission);
@@ -822,16 +1017,14 @@
       runDebouncedAction("lever", interactWithLever);
     } else if (key === "escape") {
       if (state === GameState.PLAYING || state === GameState.PAUSED
-        || state === GameState.MISSION || state === GameState.LEVEL_PREVIEW) {
+        || state === GameState.MISSION) {
         runDebouncedAction("escape", () => {
           if (state === GameState.PLAYING) {
             state = GameState.PAUSED;
           } else if (state === GameState.PAUSED) {
             state = GameState.PLAYING;
           } else if (state === GameState.MISSION) {
-            state = GameState.MENU;
-          } else if (state === GameState.LEVEL_PREVIEW) {
-            state = GameState.MENU;
+            returnToMenu();
           }
         });
       }
@@ -867,16 +1060,13 @@
       runDebouncedAction("confirm", showMission);
     } else if (state === GameState.MISSION && containsPoint(beginButton, x, y)) {
       runDebouncedAction("confirm", beginMission);
-    } else if (state === GameState.LEVEL_COMPLETE && containsPoint(retryLevelButton, x, y)) {
-      runDebouncedAction("retry-level", resetMission);
     } else if (state === GameState.LEVEL_COMPLETE && containsPoint(nextLevelButton, x, y)) {
-      runDebouncedAction("next-level", showNextLevelPreview);
-    } else if (state === GameState.LEVEL_PREVIEW && containsPoint(previewRetryButton, x, y)) {
+      runDebouncedAction("next-level", showNextLevel);
+    } else if ((state === GameState.LEVEL_COMPLETE || state === GameState.WIN)
+      && containsPoint(retryLevelButton, x, y)) {
       runDebouncedAction("retry-level", resetMission);
-    } else if (state === GameState.LEVEL_PREVIEW && containsPoint(previewMenuButton, x, y)) {
-      runDebouncedAction("preview-menu", () => {
-        state = GameState.MENU;
-      });
+    } else if (state === GameState.WIN && containsPoint(nextLevelButton, x, y)) {
+      runDebouncedAction("return-to-menu", returnToMenu);
     } else if ((state === GameState.PLAYING || state === GameState.PAUSED
       || state === GameState.WIN || state === GameState.GAME_OVER)
       && containsPoint(resetButton, x, y)) {
@@ -890,7 +1080,7 @@
         state = GameState.PLAYING;
       });
     } else if (state === GameState.PLAYING
-      && Math.hypot(x - lever.x, y - lever.y) <= lever.hitRadius) {
+      && levers.some((lever) => Math.hypot(x - lever.x, y - lever.y) <= lever.hitRadius)) {
       runDebouncedAction("lever", interactWithLever);
     } else if (state === GameState.PLAYING) {
       const prismIndex = prisms.findIndex((prism) => (
