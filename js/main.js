@@ -24,9 +24,23 @@
   const pressedKeys = new Set();
   const lastActionTimes = new Map();
   const worldBounds = { left: 48, top: 112, right: 912, bottom: 496 };
+  const corridor = { top: 274, bottom: 334 };
+  const gate = { x: 820, width: 14 };
   const spawnPoint = { x: 88, y: 304 };
   const explorer = { x: spawnPoint.x, y: spawnPoint.y };
   const exit = { x: 850, y: 276, width: 38, height: 56 };
+  const beamSource = { x: 160, y: 304, direction: 0 };
+  const prisms = [{ x: 450, y: 304, rotation: 0, size: 22 }];
+  const receiver = { x: 450, y: 154, radius: 17 };
+  const beamDirections = [
+    { x: 1, y: 0 },
+    { x: 0, y: 1 },
+    { x: -1, y: 0 },
+    { x: 0, y: -1 },
+  ];
+  let selectedPrismIndex = 0;
+  let beamSegments = [];
+  let receiverActive = false;
 
   const startButton = { x: 360, y: 318, width: 240, height: 52 };
   const beginButton = { x: 360, y: 420, width: 240, height: 52 };
@@ -61,6 +75,113 @@
     context.font = '16px "Segoe UI", sans-serif';
     context.fillText("LEVEL 1  |  THE SCRIBES' DRY ROOM", 24, 32);
     context.fillText(`TIME  ${missionElapsed.toFixed(1)}s`, 24, 58);
+    context.fillStyle = receiverActive ? "#9bc58b" : "#c5a45b";
+    context.fillText(receiverActive ? "ROUTE CONNECTED" : "ROUTE INCOMPLETE", 380, 32);
+    context.fillStyle = "#b9c3c2";
+    context.fillText(`PRISM ${selectedPrismIndex + 1}  /  ${prisms[selectedPrismIndex].rotation * 90} DEG`, 380, 58);
+  }
+
+  function drawBeamPath() {
+    context.save();
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.shadowColor = "#f4c85f";
+    context.shadowBlur = 16;
+    context.strokeStyle = "#f4c85f";
+    context.lineWidth = 5;
+    context.beginPath();
+    for (const segment of beamSegments) {
+      context.moveTo(segment.start.x, segment.start.y);
+      context.lineTo(segment.end.x, segment.end.y);
+    }
+    context.stroke();
+    context.shadowBlur = 0;
+    context.strokeStyle = "#fff1b8";
+    context.lineWidth = 2;
+    context.stroke();
+    context.restore();
+  }
+
+  function drawPrism(prism, index) {
+    const isSelected = index === selectedPrismIndex;
+    context.save();
+    context.translate(prism.x, prism.y);
+    context.rotate((prism.rotation + 1) * Math.PI / 2);
+    context.fillStyle = "#d8a94d";
+    context.strokeStyle = isSelected ? "#e8d18c" : "#9c8150";
+    context.lineWidth = isSelected ? 3 : 2;
+    context.shadowColor = isSelected ? "rgba(231, 187, 85, 0.65)" : "transparent";
+    context.shadowBlur = isSelected ? 12 : 0;
+    context.beginPath();
+    context.moveTo(-prism.size, -prism.size * 0.78);
+    context.lineTo(prism.size, 0);
+    context.lineTo(-prism.size, prism.size * 0.78);
+    context.closePath();
+    context.fill();
+    context.stroke();
+    context.restore();
+
+    context.fillStyle = isSelected ? "#f1d98f" : "#b9b09b";
+    context.font = '13px "Segoe UI", sans-serif';
+    context.textAlign = "center";
+    context.textBaseline = "top";
+    context.fillText(`${index + 1}  ${prism.rotation * 90} DEG`, prism.x, prism.y + 27);
+  }
+
+  function drawReceiver() {
+    context.beginPath();
+    context.arc(receiver.x, receiver.y, receiver.radius + 6, 0, Math.PI * 2);
+    context.fillStyle = receiverActive ? "rgba(137, 190, 119, 0.24)" : "rgba(122, 133, 134, 0.18)";
+    context.fill();
+    context.beginPath();
+    context.arc(receiver.x, receiver.y, receiver.radius, 0, Math.PI * 2);
+    context.fillStyle = receiverActive ? "#9bc58b" : "#566266";
+    context.fill();
+    context.strokeStyle = receiverActive ? "#d7f0bd" : "#9ba6a2";
+    context.lineWidth = 3;
+    context.stroke();
+    context.fillStyle = "#d5d0c4";
+    context.font = '13px "Segoe UI", sans-serif';
+    context.textAlign = "center";
+    context.textBaseline = "bottom";
+    context.fillText(receiverActive ? "RECEIVER ACTIVE" : "RECEIVER", receiver.x, receiver.y - 27);
+  }
+
+  function drawGate() {
+    const wallLeft = gate.x - gate.width / 2;
+    const wallTop = worldBounds.top + 10;
+    const wallBottom = worldBounds.bottom - 10;
+    const wallColor = "#59636a";
+    context.fillStyle = wallColor;
+    context.fillRect(wallLeft, wallTop, gate.width, corridor.top - wallTop);
+    context.fillRect(wallLeft, corridor.bottom, gate.width, wallBottom - corridor.bottom);
+    context.strokeStyle = "#a9a58f";
+    context.lineWidth = 2;
+    context.strokeRect(wallLeft, wallTop, gate.width, corridor.top - wallTop);
+    context.strokeRect(wallLeft, corridor.bottom, gate.width, wallBottom - corridor.bottom);
+
+    if (receiverActive) {
+      context.fillStyle = "rgba(155, 197, 139, 0.2)";
+      context.fillRect(wallLeft, corridor.top, gate.width, corridor.bottom - corridor.top);
+      context.strokeStyle = "#9bc58b";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(gate.x, corridor.top + 5);
+      context.lineTo(gate.x, corridor.bottom - 5);
+      context.stroke();
+    } else {
+      context.fillStyle = "#784c43";
+      context.fillRect(wallLeft, corridor.top, gate.width, corridor.bottom - corridor.top);
+      context.strokeStyle = "#dfa45c";
+      context.lineWidth = 2;
+      context.strokeRect(wallLeft, corridor.top, gate.width, corridor.bottom - corridor.top);
+      context.beginPath();
+      context.moveTo(wallLeft + 2, corridor.top + 4);
+      context.lineTo(wallLeft + gate.width - 2, corridor.bottom - 4);
+      context.moveTo(wallLeft + gate.width - 2, corridor.top + 4);
+      context.lineTo(wallLeft + 2, corridor.bottom - 4);
+      context.stroke();
+    }
   }
 
   function drawMissionWorld() {
@@ -79,6 +200,8 @@
       worldWidth - 10,
       worldHeight - 10,
     );
+    drawGate();
+    drawBeamPath();
 
     context.fillStyle = "#e7bb55";
     context.beginPath();
@@ -89,6 +212,17 @@
     context.textAlign = "left";
     context.textBaseline = "bottom";
     context.fillText("SPAWN", spawnPoint.x - 24, spawnPoint.y - 15);
+
+    context.fillStyle = "#d5d0c4";
+    context.textAlign = "center";
+    context.textBaseline = "bottom";
+    context.fillText("SOURCE", beamSource.x, beamSource.y - 19);
+    context.fillStyle = "#f4c85f";
+    context.beginPath();
+    context.arc(beamSource.x, beamSource.y, 9, 0, Math.PI * 2);
+    context.fill();
+    drawReceiver();
+    prisms.forEach(drawPrism);
 
     context.fillStyle = "#6b9b70";
     context.fillRect(exit.x, exit.y, exit.width, exit.height);
@@ -123,13 +257,14 @@
       drawCenteredText("MISSION 1", 132, 18, "#e7bb55");
       drawCenteredText("THE SCRIBES' DRY ROOM", 190, 32, "#eee8d8");
       drawCenteredText("Connect the prism beam to the receiver.", 258, 18, "#d5d0c4");
-      drawCenteredText("Then guide the explorer through the safe corridor to the exit.", 292, 18, "#d5d0c4");
+      drawCenteredText("Select prism 1 and rotate with Q / E to open the gate.", 292, 18, "#d5d0c4");
+      drawCenteredText("Then guide the explorer through the safe corridor to the exit.", 326, 16, "#d5d0c4");
       drawButton("Begin mission", beginButton);
       drawCenteredText("Enter to begin  |  Escape for menu", 492, 15, "#9ca6b2");
     } else if (state === GameState.PLAYING) {
       drawMissionWorld();
       drawHud();
-      drawCenteredText("Move with WASD or the arrow keys", 520, 14, "#9ca6b2");
+      drawCenteredText("Click / 1: select prism     Q / E: rotate     WASD / Arrows: move", 520, 13, "#9ca6b2");
       drawButton("Pause", pauseButton);
       drawButton("Reset (R)", resetButton);
     } else if (state === GameState.PAUSED) {
@@ -161,6 +296,7 @@
     if (state === GameState.MISSION) {
       missionElapsed = 0;
       resetExplorer();
+      resetPuzzle();
       pressedKeys.clear();
       state = GameState.PLAYING;
     }
@@ -170,6 +306,7 @@
     if (state !== GameState.MENU) {
       missionElapsed = 0;
       resetExplorer();
+      resetPuzzle();
       pressedKeys.clear();
       state = GameState.PLAYING;
     }
@@ -178,6 +315,67 @@
   function resetExplorer() {
     explorer.x = spawnPoint.x;
     explorer.y = spawnPoint.y;
+  }
+
+  function resetPuzzle() {
+    prisms.forEach((prism) => {
+      prism.rotation = 0;
+    });
+    selectedPrismIndex = 0;
+    updateBeamRoute();
+  }
+
+  function getBeamBoundary(origin, direction) {
+    if (direction.x > 0) {
+      return { x: worldBounds.right, y: origin.y };
+    }
+    if (direction.x < 0) {
+      return { x: worldBounds.left, y: origin.y };
+    }
+    if (direction.y > 0) {
+      return { x: origin.x, y: worldBounds.bottom };
+    }
+    return { x: origin.x, y: worldBounds.top };
+  }
+
+  function getRayDistance(origin, direction, target) {
+    if (direction.x !== 0 && Math.abs(target.y - origin.y) < 0.001) {
+      const distance = (target.x - origin.x) * direction.x;
+      return distance >= 0 ? distance : null;
+    }
+    if (direction.y !== 0 && Math.abs(target.x - origin.x) < 0.001) {
+      const distance = (target.y - origin.y) * direction.y;
+      return distance >= 0 ? distance : null;
+    }
+    return null;
+  }
+
+  function updateBeamRoute() {
+    const prism = prisms[0];
+    const directionIndex = (beamSource.direction + 1 + prism.rotation) % beamDirections.length;
+    const direction = beamDirections[directionIndex];
+    const boundary = getBeamBoundary(prism, direction);
+    const receiverDistance = getRayDistance(prism, direction, receiver);
+    const boundaryDistance = Math.abs(boundary.x - prism.x) + Math.abs(boundary.y - prism.y);
+
+    receiverActive = receiverDistance !== null && receiverDistance <= boundaryDistance;
+    const endpoint = receiverActive ? receiver : boundary;
+    beamSegments = [
+      { start: beamSource, end: prism },
+      { start: prism, end: endpoint },
+    ];
+  }
+
+  function rotateSelectedPrism(turns) {
+    const prism = prisms[selectedPrismIndex];
+    prism.rotation = (prism.rotation + turns + beamDirections.length) % beamDirections.length;
+    updateBeamRoute();
+  }
+
+  function selectPrism(index) {
+    if (index >= 0 && index < prisms.length) {
+      selectedPrismIndex = index;
+    }
   }
 
   function containsPoint(button, x, y) {
@@ -199,26 +397,44 @@
     let moveY = Number(movingDown) - Number(movingUp);
     const moveLength = Math.hypot(moveX, moveY);
 
+    let nextX = explorer.x;
+    let nextY = explorer.y;
     if (moveLength > 0) {
       moveX /= moveLength;
       moveY /= moveLength;
-      explorer.x += moveX * PLAYER_SPEED * deltaTime;
-      explorer.y += moveY * PLAYER_SPEED * deltaTime;
-      explorer.x = Math.max(
+      nextX += moveX * PLAYER_SPEED * deltaTime;
+      nextY += moveY * PLAYER_SPEED * deltaTime;
+      nextX = Math.max(
         worldBounds.left + PLAYER_RADIUS + 5,
-        Math.min(worldBounds.right - PLAYER_RADIUS - 5, explorer.x),
+        Math.min(worldBounds.right - PLAYER_RADIUS - 5, nextX),
       );
-      explorer.y = Math.max(
+      nextY = Math.max(
         worldBounds.top + PLAYER_RADIUS + 5,
-        Math.min(worldBounds.bottom - PLAYER_RADIUS - 5, explorer.y),
+        Math.min(worldBounds.bottom - PLAYER_RADIUS - 5, nextY),
       );
     }
+
+    const gateLeft = gate.x - gate.width / 2;
+    const gateRight = gate.x + gate.width / 2;
+    const crossingFromLeft = explorer.x + PLAYER_RADIUS <= gateLeft
+      && nextX + PLAYER_RADIUS > gateLeft;
+    const crossingFromRight = explorer.x - PLAYER_RADIUS >= gateRight
+      && nextX - PLAYER_RADIUS < gateRight;
+    const fitsCorridor = nextY - PLAYER_RADIUS >= corridor.top
+      && nextY + PLAYER_RADIUS <= corridor.bottom;
+    if ((crossingFromLeft || crossingFromRight) && (!receiverActive || !fitsCorridor)) {
+      nextX = crossingFromLeft
+        ? gateLeft - PLAYER_RADIUS
+        : gateRight + PLAYER_RADIUS;
+    }
+    explorer.x = nextX;
+    explorer.y = nextY;
 
     const nearestExitX = Math.max(exit.x, Math.min(explorer.x, exit.x + exit.width));
     const nearestExitY = Math.max(exit.y, Math.min(explorer.y, exit.y + exit.height));
     const exitDistanceX = explorer.x - nearestExitX;
     const exitDistanceY = explorer.y - nearestExitY;
-    if (exitDistanceX * exitDistanceX + exitDistanceY * exitDistanceY
+    if (receiverActive && exitDistanceX * exitDistanceX + exitDistanceY * exitDistanceY
       <= PLAYER_RADIUS * PLAYER_RADIUS) {
       state = GameState.LEVEL_COMPLETE;
       pressedKeys.clear();
@@ -271,6 +487,11 @@
       });
     } else if (key === "r" && state !== GameState.MENU) {
       runDebouncedAction("reset", resetMission);
+    } else if (state === GameState.PLAYING && key >= "1" && key <= "4") {
+      selectPrism(Number(key) - 1);
+    } else if (state === GameState.PLAYING && (key === "q" || key === "e")) {
+      const direction = key === "e" ? 1 : -1;
+      runDebouncedAction(`rotate-${key}`, () => rotateSelectedPrism(direction));
     } else if (key === "escape") {
       if (state === GameState.PLAYING || state === GameState.PAUSED || state === GameState.MISSION) {
         runDebouncedAction("escape", () => {
@@ -327,6 +548,13 @@
       runDebouncedAction("resume", () => {
         state = GameState.PLAYING;
       });
+    } else if (state === GameState.PLAYING) {
+      const prismIndex = prisms.findIndex((prism) => (
+        Math.hypot(x - prism.x, y - prism.y) <= prism.size + 16
+      ));
+      if (prismIndex !== -1) {
+        selectPrism(prismIndex);
+      }
     }
   }
 
@@ -348,6 +576,7 @@
 
   canvas.width = LOGICAL_WIDTH;
   canvas.height = LOGICAL_HEIGHT;
+  updateBeamRoute();
   window.addEventListener("keydown", handleKeyDown);
   window.addEventListener("keyup", handleKeyUp);
   window.addEventListener("blur", clearInputState);
