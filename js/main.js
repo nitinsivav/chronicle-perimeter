@@ -15,6 +15,7 @@
     PAUSED: "paused",
     LEVEL_COMPLETE: "levelComplete",
     WIN: "win",
+    GAME_OVER: "gameOver",
   });
 
   let state = GameState.MENU;
@@ -29,6 +30,8 @@
   const spawnPoint = { x: 88, y: 304 };
   const explorer = { x: spawnPoint.x, y: spawnPoint.y };
   const exit = { x: 850, y: 276, width: 38, height: 56 };
+  const sentry = { x: 330, y: 304, radius: 13, minX: 280, maxX: 690, speed: 42, direction: 1 };
+  const lever = { x: 760, y: 362, interactionRadius: 52, hitRadius: 24 };
   const beamSource = { x: 160, y: 304, direction: 0 };
   const prisms = [{ x: 450, y: 304, rotation: 0, size: 22 }];
   const receiver = { x: 450, y: 154, radius: 17 };
@@ -41,6 +44,12 @@
   let selectedPrismIndex = 0;
   let beamSegments = [];
   let receiverActive = false;
+  let lives = 3;
+  let sentryDisabledTime = 0;
+  let hitInvulnerability = 0;
+  let interactionMessage = "";
+  let interactionMessageTime = 0;
+  let gateMessageCooldown = 0;
 
   const startButton = { x: 360, y: 318, width: 240, height: 52 };
   const beginButton = { x: 360, y: 420, width: 240, height: 52 };
@@ -79,6 +88,79 @@
     context.fillText(receiverActive ? "ROUTE CONNECTED" : "ROUTE INCOMPLETE", 380, 32);
     context.fillStyle = "#b9c3c2";
     context.fillText(`PRISM ${selectedPrismIndex + 1}  /  ${prisms[selectedPrismIndex].rotation * 90} DEG`, 380, 58);
+    context.fillStyle = "#eee8d8";
+    context.fillText(`LIVES ${lives}`, 570, 32);
+    context.fillStyle = receiverActive ? "#9bc58b" : "#b9c3c2";
+    context.fillText(receiverActive ? "GATE OPEN" : "GATE SEALED", 570, 58);
+  }
+
+  function drawSentry() {
+    const disabled = sentryDisabledTime > 0;
+    context.fillStyle = disabled ? "#708d88" : "#a94e4b";
+    context.beginPath();
+    context.arc(sentry.x, sentry.y, sentry.radius, 0, Math.PI * 2);
+    context.fill();
+    context.strokeStyle = disabled ? "#b9d1c2" : "#f1b1a1";
+    context.lineWidth = 2;
+    context.stroke();
+    context.fillStyle = "#1b2024";
+    context.beginPath();
+    context.arc(sentry.x - 4, sentry.y - 2, 2, 0, Math.PI * 2);
+    context.arc(sentry.x + 4, sentry.y - 2, 2, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#e6c6b7";
+    context.font = '11px "Segoe UI", sans-serif';
+    context.textAlign = "center";
+    context.textBaseline = "bottom";
+    context.fillText(disabled ? "DISTRACTED" : "SENTRY", sentry.x, sentry.y - 17);
+  }
+
+  function drawLever() {
+    const playerNear = Math.hypot(explorer.x - lever.x, explorer.y - lever.y)
+      <= lever.interactionRadius;
+    context.fillStyle = sentryDisabledTime > 0 ? "#6e9a80" : "#9b7950";
+    context.fillRect(lever.x - 12, lever.y + 8, 24, 8);
+    context.strokeStyle = "#d6c39b";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(lever.x, lever.y + 9);
+    context.lineTo(lever.x + 5, lever.y - 11);
+    context.stroke();
+    context.fillStyle = "#e7bb55";
+    context.beginPath();
+    context.arc(lever.x + 5, lever.y - 11, 5, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#d5d0c4";
+    context.font = '12px "Segoe UI", sans-serif';
+    context.textAlign = "center";
+    context.textBaseline = "bottom";
+    context.fillText("LEVER", lever.x, lever.y - 17);
+    if (playerNear) {
+      context.strokeStyle = "#e7bb55";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.arc(lever.x, lever.y, lever.interactionRadius, 0, Math.PI * 2);
+      context.stroke();
+    }
+  }
+
+  function drawInteractionMessage() {
+    let text = interactionMessageTime > 0 ? interactionMessage : "";
+    if (!text && Math.hypot(explorer.x - lever.x, explorer.y - lever.y) <= lever.interactionRadius) {
+      text = sentryDisabledTime > 0
+        ? `Sentry distracted: ${sentryDisabledTime.toFixed(1)}s`
+        : "Press Space or click the lever to distract the sentry";
+    }
+    if (!text) {
+      return;
+    }
+
+    context.fillStyle = "rgba(12, 16, 20, 0.88)";
+    context.fillRect(225, 461, 510, 30);
+    context.strokeStyle = "rgba(231, 187, 85, 0.55)";
+    context.lineWidth = 1;
+    context.strokeRect(225, 461, 510, 30);
+    drawCenteredText(text, 476, 14, "#eee8d8");
   }
 
   function drawBeamPath() {
@@ -202,6 +284,8 @@
     );
     drawGate();
     drawBeamPath();
+    drawSentry();
+    drawLever();
 
     context.fillStyle = "#e7bb55";
     context.beginPath();
@@ -259,14 +343,16 @@
       drawCenteredText("Connect the prism beam to the receiver.", 258, 18, "#d5d0c4");
       drawCenteredText("Select prism 1 and rotate with Q / E to open the gate.", 292, 18, "#d5d0c4");
       drawCenteredText("Then guide the explorer through the safe corridor to the exit.", 326, 16, "#d5d0c4");
+      drawCenteredText("Use the lever or Space to distract the sentry briefly.", 358, 16, "#d5d0c4");
       drawButton("Begin mission", beginButton);
       drawCenteredText("Enter to begin  |  Escape for menu", 492, 15, "#9ca6b2");
     } else if (state === GameState.PLAYING) {
       drawMissionWorld();
       drawHud();
-      drawCenteredText("Click / 1: select prism     Q / E: rotate     WASD / Arrows: move", 520, 13, "#9ca6b2");
+      drawCenteredText("Click / 1: select     Q / E: rotate     Space: lever     WASD / Arrows: move", 520, 13, "#9ca6b2");
       drawButton("Pause", pauseButton);
       drawButton("Reset (R)", resetButton);
+      drawInteractionMessage();
     } else if (state === GameState.PAUSED) {
       drawMissionWorld();
       drawHud();
@@ -274,6 +360,7 @@
       drawCenteredText("Press Escape to resume", 300, 16, "#9ca6b2");
       drawButton("Resume", pauseButton);
       drawButton("Reset (R)", resetButton);
+      drawInteractionMessage();
     } else if (state === GameState.LEVEL_COMPLETE) {
       drawMissionWorld();
       drawHud();
@@ -283,6 +370,12 @@
     } else if (state === GameState.WIN) {
       drawButton("Reset (R)", resetButton);
       drawCenteredText("YOU WIN", 340, 24, "#e7bb55");
+    } else if (state === GameState.GAME_OVER) {
+      drawMissionWorld();
+      drawHud();
+      drawButton("Reset (R)", resetButton);
+      drawCenteredText("NO LIVES LEFT", 226, 28, "#e7bb55");
+      drawCenteredText("Press R or Reset to retry", 266, 18, "#eee8d8");
     }
   }
 
@@ -297,6 +390,10 @@
       missionElapsed = 0;
       resetExplorer();
       resetPuzzle();
+      resetSentry();
+      lives = 3;
+      interactionMessage = "";
+      interactionMessageTime = 0;
       pressedKeys.clear();
       state = GameState.PLAYING;
     }
@@ -307,6 +404,10 @@
       missionElapsed = 0;
       resetExplorer();
       resetPuzzle();
+      resetSentry();
+      lives = 3;
+      interactionMessage = "";
+      interactionMessageTime = 0;
       pressedKeys.clear();
       state = GameState.PLAYING;
     }
@@ -315,6 +416,35 @@
   function resetExplorer() {
     explorer.x = spawnPoint.x;
     explorer.y = spawnPoint.y;
+  }
+
+  function resetSentry() {
+    sentry.x = 330;
+    sentry.direction = 1;
+    sentryDisabledTime = 0;
+    hitInvulnerability = 0;
+    gateMessageCooldown = 0;
+  }
+
+  function showMessage(text, duration = 2) {
+    interactionMessage = text;
+    interactionMessageTime = duration;
+  }
+
+  function interactWithLever() {
+    if (state !== GameState.PLAYING) {
+      return;
+    }
+
+    const distance = Math.hypot(explorer.x - lever.x, explorer.y - lever.y);
+    if (distance > lever.interactionRadius) {
+      showMessage("Move closer to the lever to use it.");
+    } else if (sentryDisabledTime > 0) {
+      showMessage("The sentry is already distracted.");
+    } else {
+      sentryDisabledTime = 6;
+      showMessage("Lever pulled. Sentry distracted for 6 seconds.");
+    }
   }
 
   function resetPuzzle() {
@@ -389,6 +519,19 @@
     }
 
     missionElapsed += deltaTime;
+    interactionMessageTime = Math.max(0, interactionMessageTime - deltaTime);
+    gateMessageCooldown = Math.max(0, gateMessageCooldown - deltaTime);
+    hitInvulnerability = Math.max(0, hitInvulnerability - deltaTime);
+    if (sentryDisabledTime > 0) {
+      sentryDisabledTime = Math.max(0, sentryDisabledTime - deltaTime);
+    } else {
+      sentry.x += sentry.direction * sentry.speed * deltaTime;
+      if (sentry.x <= sentry.minX || sentry.x >= sentry.maxX) {
+        sentry.x = Math.max(sentry.minX, Math.min(sentry.maxX, sentry.x));
+        sentry.direction *= -1;
+      }
+    }
+
     const movingRight = pressedKeys.has("d") || pressedKeys.has("arrowright");
     const movingLeft = pressedKeys.has("a") || pressedKeys.has("arrowleft");
     const movingDown = pressedKeys.has("s") || pressedKeys.has("arrowdown");
@@ -426,9 +569,31 @@
       nextX = crossingFromLeft
         ? gateLeft - PLAYER_RADIUS
         : gateRight + PLAYER_RADIUS;
+      if (gateMessageCooldown === 0) {
+        showMessage(receiverActive
+          ? "Stay within the safe corridor to pass the gate."
+          : "Gate sealed. Connect the beam to the receiver.");
+        gateMessageCooldown = 0.9;
+      }
     }
     explorer.x = nextX;
     explorer.y = nextY;
+
+    const sentryDistance = Math.hypot(explorer.x - sentry.x, explorer.y - sentry.y);
+    if (sentryDisabledTime === 0 && hitInvulnerability === 0
+      && sentryDistance <= PLAYER_RADIUS + sentry.radius) {
+      lives -= 1;
+      resetExplorer();
+      pressedKeys.clear();
+      hitInvulnerability = 1.25;
+      if (lives === 0) {
+        state = GameState.GAME_OVER;
+        showMessage("The sentry caught you. No lives remain.");
+        return;
+      }
+      showMessage(`Sentry hit. ${lives} lives remain; returned to spawn.`);
+      return;
+    }
 
     const nearestExitX = Math.max(exit.x, Math.min(explorer.x, exit.x + exit.width));
     const nearestExitY = Math.max(exit.y, Math.min(explorer.y, exit.y + exit.height));
@@ -492,6 +657,9 @@
     } else if (state === GameState.PLAYING && (key === "q" || key === "e")) {
       const direction = key === "e" ? 1 : -1;
       runDebouncedAction(`rotate-${key}`, () => rotateSelectedPrism(direction));
+    } else if (state === GameState.PLAYING && (key === " " || key === "space")) {
+      event.preventDefault();
+      runDebouncedAction("lever", interactWithLever);
     } else if (key === "escape") {
       if (state === GameState.PLAYING || state === GameState.PAUSED || state === GameState.MISSION) {
         runDebouncedAction("escape", () => {
@@ -537,7 +705,7 @@
     } else if (state === GameState.MISSION && containsPoint(beginButton, x, y)) {
       runDebouncedAction("confirm", beginMission);
     } else if ((state === GameState.PLAYING || state === GameState.PAUSED
-      || state === GameState.LEVEL_COMPLETE || state === GameState.WIN)
+      || state === GameState.LEVEL_COMPLETE || state === GameState.WIN || state === GameState.GAME_OVER)
       && containsPoint(resetButton, x, y)) {
       runDebouncedAction("reset", resetMission);
     } else if (state === GameState.PLAYING && containsPoint(pauseButton, x, y)) {
@@ -548,6 +716,9 @@
       runDebouncedAction("resume", () => {
         state = GameState.PLAYING;
       });
+    } else if (state === GameState.PLAYING
+      && Math.hypot(x - lever.x, y - lever.y) <= lever.hitRadius) {
+      runDebouncedAction("lever", interactWithLever);
     } else if (state === GameState.PLAYING) {
       const prismIndex = prisms.findIndex((prism) => (
         Math.hypot(x - prism.x, y - prism.y) <= prism.size + 16
